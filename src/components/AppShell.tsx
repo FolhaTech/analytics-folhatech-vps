@@ -20,6 +20,7 @@ import { useProfile, useRoles, useSession } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AlterarSenhaDialog } from "@/components/AlterarSenhaDialog";
 
 const NAV: { to: string; label: string; icon: typeof BarChart3; adminOnly?: boolean }[] = [
   { to: "/", label: "Estratégico", icon: BarChart3 },
@@ -117,6 +118,7 @@ export function AppShell({
           >
             <LogOut className="size-4" /> Sair
           </Button>
+          <AlterarSenhaDialog />
         </div>
       </aside>
 

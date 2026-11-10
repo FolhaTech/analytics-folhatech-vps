@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireAuth } from "@/lib/auth.middleware";
 
 export type Eu = {
   user: { id: string; email: string };
@@ -39,3 +40,21 @@ export const sair = createServerFn({ method: "POST" }).handler(async () => {
   limparSessao();
   return { ok: true };
 });
+
+/** Troca a senha do próprio usuário (exige a senha atual). */
+export const alterarMinhaSenha = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .inputValidator((d) => z.object({ atual: z.string().min(1).max(200), nova: z.string().min(8).max(72) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { getSql } = await import("@/lib/db.server");
+    const { conferirSenha, hashSenha } = await import("@/lib/session.server");
+    const sql = getSql();
+    const [u] = await sql`select senha_hash from painel.users where id = ${context.auth.userId}`;
+    if (!conferirSenha(data.atual, u?.["senha_hash"] as string | undefined)) {
+      await new Promise((r) => setTimeout(r, 600));
+      throw new Error("Senha atual incorreta");
+    }
+    if (data.atual === data.nova) throw new Error("A nova senha deve ser diferente da atual");
+    await sql`update painel.users set senha_hash = ${hashSenha(data.nova)} where id = ${context.auth.userId}`;
+    return { ok: true };
+  });
