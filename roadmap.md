@@ -1,0 +1,3 @@
+- [x] Adicionar seleção de uma ou várias empresas na criação e edição de usuários.
+- [x] Aplicar restrições por empresa aos dados de folha e relatórios, preservando acesso administrativo.
+- [x] Testar seleção, persistência e bloqueio de empresas não autorizadas.
