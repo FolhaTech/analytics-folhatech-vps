@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { entrar } from "@/lib/auth.functions";
 import { useSession } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { session } = useSession();
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
@@ -44,8 +46,8 @@ function AuthPage() {
     e.preventDefault();
     setBusy(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-      if (error) throw error;
+      await entrar({ data: { email, senha } });
+      qc.clear();
       navigate({ to: "/" });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Não foi possível entrar");

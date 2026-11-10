@@ -7,7 +7,7 @@ import { sincronizarAzureAgora } from "@/lib/azure.functions";
 import { AppShell } from "@/components/AppShell";
 import { Panel } from "@/components/Kpi";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { finalizarImportacao, inserirLote, prepararImportacao } from "@/lib/importacao.functions";
 import { useRoles, useSession } from "@/hooks/useAuth";
 import {
   parsePlanilha,
@@ -47,26 +47,6 @@ const ORDEM: TipoPlanilha[] = [
   "provisoes_ferias",
   "programacao_ferias",
 ];
-
-type Sb = {
-  from: (t: string) => {
-    select: (s: string) => {
-      range: (
-        a: number,
-        b: number,
-      ) => Promise<{ data: unknown[] | null; error: { message: string } | null }>;
-    };
-    delete: () => {
-      in: (c: string, v: string[]) => Promise<{ error: { message: string } | null }>;
-      gte: (c: string, v: number) => Promise<{ error: { message: string } | null }>;
-    };
-    insert: (v: unknown) => Promise<{ error: { message: string } | null }>;
-    upsert: (
-      v: unknown,
-      o: { onConflict: string },
-    ) => Promise<{ error: { message: string } | null }>;
-  };
-};
 
 function Importar() {
   const { user } = useSession();
@@ -126,12 +106,9 @@ function Importar() {
   async function gravarTudo() {
     if (!arquivos.length) return;
     setSalvando(true);
-    const sb = supabase as unknown as Sb;
-
-    const insertChunks = async (table: string, rows: unknown[]) => {
-      for (let i = 0; i < rows.length; i += 500) {
-        const { error } = await sb.from(table).insert(rows.slice(i, i + 500));
-        if (error) throw new Error(`${table}: ${error.message}`);
+    const enviar = async (tipo: TipoPlanilha, linhas: Record<string, unknown>[]) => {
+      for (let i = 0; i < linhas.length; i += 500) {
+        await inserirLote({ data: { tipo, linhas: linhas.slice(i, i + 500) } });
       }
     };
 
@@ -139,79 +116,21 @@ function Importar() {
       for (const tipo of ORDEM) {
         const arq = arquivos.find((a) => a.tipo === tipo);
         if (!arq) continue;
+        let linhas: Record<string, unknown>[] = arq.linhas;
 
         if (tipo === "empregados") {
-          // remove duplicados (mesmo cod_emp + cod_epr) para evitar erro no upsert
+          // remove duplicados (mesmo cod_emp + cod_epr) para evitar conflito no upsert
           const unicos = new Map<string, Record<string, unknown>>();
           for (const l of arq.linhas) unicos.set(`${l["cod_emp"]}|${l["cod_epr"]}`, l);
-          const rows = [...unicos.values()];
-          for (let i = 0; i < rows.length; i += 500) {
-            const { error } = await sb
-              .from("empregados")
-              .upsert(rows.slice(i, i + 500), { onConflict: "cod_emp,cod_epr" });
-            if (error) throw new Error(`empregados: ${error.message}`);
-          }
+          linhas = [...unicos.values()];
         }
 
-        if (tipo === "movimentos") {
-          // enriquece com departamento/empresa/vínculo do cadastro
-          const cadastro: {
-            id: string;
-            cod_epr: number;
-            nome: string;
-            departamento: string | null;
-            empresa: string | null;
-            data_demissao: string | null;
-          }[] = [];
-          for (let p = 0; p < 30; p++) {
-            const { data, error } = await sb
-              .from("empregados")
-              .select("id,cod_epr,nome,departamento,empresa,data_demissao")
-              .range(p * 1000, p * 1000 + 999);
-            if (error) throw new Error(`empregados: ${error.message}`);
-            const rows = (data ?? []) as typeof cadastro;
-            cadastro.push(...rows);
-            if (rows.length < 1000) break;
-          }
-          const norm = (n: string) => n.trim().toUpperCase();
-          const porChave = new Map<string, (typeof cadastro)[number]>();
-          for (const e of cadastro) {
-            const k = `${e.cod_epr}|${norm(e.nome)}`;
-            const cur = porChave.get(k);
-            if (!cur || (cur.data_demissao && !e.data_demissao)) porChave.set(k, e);
-          }
-          const porCod = new Map<number, (typeof cadastro)[number]>();
-          for (const e of cadastro) if (!porCod.has(e.cod_epr)) porCod.set(e.cod_epr, e);
-
-          const linhas: Record<string, unknown>[] = arq.linhas.map((l) => {
-            const cod = Number(l["cod_epr"]);
-            const nome = String(l["nome_empregado"] ?? "").trim();
-            const e = porChave.get(`${cod}|${norm(nome)}`) ?? porCod.get(cod);
-            return {
-              ...l,
-              empregado_id: e?.id ?? null,
-              departamento: e?.departamento ?? null,
-              empresa: e?.empresa ?? null,
-            };
-          });
-          const comps = [...new Set(linhas.map((l) => String(l["competencia"])))];
-          const { error } = await sb.from("movimentos").delete().in("competencia", comps);
-          if (error) throw new Error(`movimentos: ${error.message}`);
-          await insertChunks("movimentos", linhas);
-        }
-
-        if (tipo === "provisoes_13" || tipo === "provisoes_ferias") {
-          // provisões sempre sobrescrevem tudo: representam o cenário atualizado
-          const { error } = await sb.from(tipo).delete().gte("cod_epr", 0);
-          if (error) throw new Error(`${tipo}: ${error.message}`);
-          await insertChunks(tipo, arq.linhas);
-        }
-
-        if (tipo === "programacao_ferias") {
-          const { error } = await sb.from(tipo).delete().gte("cod_epr", 0);
-          if (error) throw new Error(`${tipo}: ${error.message}`);
-          await insertChunks(tipo, arq.linhas);
-        }
+        // movimentos: apaga as competências enviadas; provisões e programação sobrescrevem tudo
+        const competencias = tipo === "movimentos" ? [...new Set(linhas.map((l) => String(l["competencia"])))] : undefined;
+        await prepararImportacao({ data: { tipo, competencias } });
+        await enviar(tipo, linhas);
+        // vínculo movimento ↔ colaborador (código + nome, preferindo ativo) é feito no servidor
+        await finalizarImportacao({ data: { tipo, arquivo: arq.nome, competencia: compISO, linhas: linhas.length } });
       }
 
       qc.invalidateQueries();

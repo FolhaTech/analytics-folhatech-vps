@@ -4,13 +4,13 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { Panel } from "@/components/Kpi";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
 import { useRoles, useSession, type AppRole } from "@/hooks/useAuth";
 import { dateBR } from "@/lib/format";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Input } from "@/components/ui/input";
-import { criarUsuario, alterarSenhaUsuario } from "@/lib/usuarios.functions";
+import { criarUsuario, alterarSenhaUsuario, alterarPapel, definirAcessoEmpresas, listarEmpresas, listarUsuarios } from "@/lib/usuarios.functions";
+import { zerarBaseImportada } from "@/lib/importacao.functions";
 import { CompanyAccessSelector } from "@/components/CompanyAccessSelector";
 import { companyAccessSchema, type CompanyAccess } from "@/lib/company-access";
 import { useEmpregados } from "@/lib/folha";
@@ -47,11 +47,7 @@ function Usuarios() {
   const { data: empresas = [] } = useQuery({
     queryKey: ["empresas-opcoes"],
     enabled: admin,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("listar_empresas");
-      if (error) throw error;
-      return (data ?? []) as { code: number; name: string }[];
-    },
+    queryFn: () => listarEmpresas(),
   });
   const [acessoNovo, setAcessoNovo] = useState<CompanyAccess>({ allCompanies: false, companyCodes: [] });
   const [editando, setEditando] = useState<{ id: string; nome: string; access: CompanyAccess } | null>(null);
@@ -60,39 +56,12 @@ function Usuarios() {
   const { data: pessoas = [] } = useQuery({
     queryKey: ["usuarios"],
     enabled: admin,
-    queryFn: async () => {
-      const [{ data: profiles, error: e1 }, { data: userRoles, error: e2 }, { data: accesses, error: e3 }] =
-        await Promise.all([
-          supabase.from("profiles").select("*"),
-          supabase.from("user_roles").select("user_id, role"),
-          supabase.from("user_company_access").select("*"),
-        ]);
-      if (e1) throw e1;
-      if (e2) throw e2;
-      if (e3) throw e3;
-      return (profiles ?? []).map((p) => ({
-        ...p,
-        access: accesses?.find((a) => a.user_id === p.id),
-        roles: (userRoles ?? [])
-          .filter((r) => r.user_id === p.id)
-          .map((r) => r.role as AppRole),
-      }));
-    },
+    queryFn: () => listarUsuarios(),
   });
 
   async function alternar(userId: string, role: AppRole, ativo: boolean) {
     try {
-      if (ativo) {
-        const { error } = await supabase
-          .from("user_roles")
-          .delete()
-          .eq("user_id", userId)
-          .eq("role", role);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("user_roles").insert({ user_id: userId, role });
-        if (error) throw error;
-      }
+      await alterarPapel({ data: { userId, role, conceder: !ativo } });
       await qc.invalidateQueries({ queryKey: ["usuarios"] });
       await qc.invalidateQueries({ queryKey: ["roles"] });
       toast.success("Permissões atualizadas");
@@ -129,8 +98,7 @@ function Usuarios() {
     setSalvandoAcesso(true);
     try {
       const access = companyAccessSchema.parse(editando.access);
-      const { error } = await supabase.rpc("set_user_company_access", { _user_id: editando.id, _all_companies: access.allCompanies, _company_codes: access.companyCodes });
-      if (error) throw error;
+      await definirAcessoEmpresas({ data: { userId: editando.id, access } });
       await qc.invalidateQueries();
       setEditando(null);
       toast.success("Empresas permitidas atualizadas");
@@ -163,8 +131,12 @@ function Usuarios() {
     if (!window.confirm("Tem certeza? Todos os dados importados serão apagados definitivamente.")) return;
     const txt = window.prompt("Digite ZERAR para confirmar:");
     if (txt !== "ZERAR") { toast.info("Operação cancelada"); return; }
-    const { error } = await supabase.rpc("zerar_base_importada" as never);
-    if (error) { toast.error(error.message); return; }
+    try {
+      await zerarBaseImportada();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível zerar a base");
+      return;
+    }
     await qc.invalidateQueries();
     toast.success("Base importada zerada");
   }

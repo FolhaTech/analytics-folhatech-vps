@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { lerPaginaTabela } from "@/lib/dados.functions";
+import type { TabelaNome } from "@/lib/tabelas.shared";
 
 export type Movimento = {
   id: string;
@@ -94,34 +95,18 @@ export type ProgramacaoFerias = {
   limite: string | null;
 };
 
-async function fetchAll<T>(table: string, order: string): Promise<T[]> {
+async function fetchAll<T>(table: TabelaNome, _order?: string): Promise<T[]> {
   const out: T[] = [];
-  const size = 1000;
-  type Q = {
-    order: (o: string) => Q;
-    range: (a: number, b: number) => Promise<{ data: unknown[] | null; error: { message: string } | null }>;
-  };
-  const sb = supabase as unknown as { from: (t: string) => { select: (s: string) => Q } };
-  // Lê páginas em paralelo (4 por vez) em vez de uma após a outra.
-  const pagina = async (page: number) => {
-    const { data, error } = await sb
-      .from(table)
-      .select("*")
-      .order(order)
-      .order("id")
-      .range(page * size, page * size + size - 1);
-    if (error) throw error;
-    return (data ?? []) as T[];
-  };
+  // Lê páginas de 1000 linhas em paralelo (4 por vez).
   const lote = 4;
   for (let inicio = 0; inicio < 40; inicio += lote) {
     const pages = await Promise.all(
-      Array.from({ length: lote }, (_, i) => pagina(inicio + i)),
+      Array.from({ length: lote }, (_, i) => lerPaginaTabela({ data: { tabela: table, pagina: inicio + i } })),
     );
     let fim = false;
     for (const rows of pages) {
-      out.push(...rows);
-      if (rows.length < size) { fim = true; break; }
+      out.push(...(rows as unknown as T[]));
+      if (rows.length < 1000) { fim = true; break; }
     }
     if (fim) break;
   }

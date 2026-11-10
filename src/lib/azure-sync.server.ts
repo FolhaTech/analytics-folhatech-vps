@@ -2,6 +2,8 @@
 // Somente servidor: usa credenciais da Azure e o cliente administrativo.
 import postgres from "postgres";
 import { classificarFamilia, toDate, toNumber, txt } from "@/lib/payroll-parser";
+import { getSql } from "@/lib/db.server";
+import { gravar } from "@/lib/tabelas.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = any;
@@ -87,8 +89,7 @@ function mapEmpregado(r: unknown[]): Row | null {
 }
 
 export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const db = supabaseAdmin;
+  const db = getSql();
   const d = new Date();
   const competencia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 
@@ -104,16 +105,6 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     await sql.end({ timeout: 5 });
   }
 
-  // Grava em lotes de 1000, 4 lotes ao mesmo tempo.
-  const chunks = async (fn: (rows: Row[]) => PromiseLike<{ error: { message: string } | null }>, rows: Row[]) => {
-    const partes: Row[][] = [];
-    for (let i = 0; i < rows.length; i += 1000) partes.push(rows.slice(i, i + 1000));
-    for (let i = 0; i < partes.length; i += 4) {
-      const res = await Promise.all(partes.slice(i, i + 4).map((p) => fn(p)));
-      for (const { error } of res) if (error) throw new Error(error.message);
-    }
-  };
-
   // Empregados: upsert (preserva ids e vínculos dos movimentos)
   const unicos = new Map<string, Row>();
   for (const r of emp) {
@@ -121,10 +112,7 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     if (m) unicos.set(`${m.cod_emp}|${m.cod_epr}`, m);
   }
   const empregados = [...unicos.values()];
-  await chunks(
-    (rows) => db.from("empregados").upsert(rows as never, { onConflict: "cod_emp,cod_epr" }),
-    empregados,
-  );
+  await gravar("empregados", empregados);
 
   // Provisões e programação: sempre sobrescritas pelo cenário atual
   const linhas13 = p13
@@ -211,9 +199,11 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     ["programacao_ferias", linhasProg],
   ] as const) {
     if (!linhas.length) continue;
-    const { error } = await db.from(tabela).delete().gte("cod_epr", 0);
-    if (error) throw new Error(`${tabela}: ${error.message}`);
-    await chunks((rows) => db.from(tabela).insert(rows as never), linhas as unknown as Row[]);
+    // Apaga e regrava na mesma transação: se falhar, a tabela anterior é preservada.
+    await db.begin(async (tx) => {
+      await tx`delete from painel.${tx(tabela)}`;
+      await gravar(tabela, linhas as unknown as Row[], tx as unknown as typeof db);
+    });
   }
 
   // Movimentos: regrava só os 2 meses mais recentes da Azure e meses que ainda
@@ -222,41 +212,30 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     const mesesAzure = [...new Set(linhasMov.map((m) => m.competencia).filter(Boolean) as string[])].sort();
     const recentes = new Set(mesesAzure.slice(-2));
     const existentes = new Set<string>();
-    await Promise.all(
-      mesesAzure.map(async (mes) => {
-        const { count, error } = await db
-          .from("movimentos")
-          .select("id", { count: "exact", head: true })
-          .eq("competencia", mes);
-        if (error) throw new Error(`movimentos: ${error.message}`);
-        if ((count ?? 0) > 0) existentes.add(mes);
-      }),
-    );
+    const contagens = await db`select competencia, count(*)::int as n from painel.movimentos group by competencia`;
+    for (const c of contagens) if ((c["n"] as number) > 0) existentes.add(c["competencia"] as string);
     const regravar = mesesAzure.filter((m) => recentes.has(m) || !existentes.has(m));
     if (regravar.length) {
-      const { error } = await db.from("movimentos").delete().in("competencia", regravar);
-      if (error) throw new Error(`movimentos: ${error.message}`);
       const alvo = new Set(regravar);
-      await chunks(
-        (rows) => db.from("movimentos").insert(rows as never),
-        linhasMov.filter((m) => m.competencia && alvo.has(m.competencia)) as unknown as Row[],
-      );
+      await db.begin(async (tx) => {
+        await tx`delete from painel.movimentos where competencia in ${tx(regravar)}`;
+        await gravar(
+          "movimentos",
+          linhasMov.filter((m) => m.competencia && alvo.has(m.competencia)) as unknown as Row[],
+          tx as unknown as typeof db,
+        );
+      });
     }
   }
 
   // Revincula movimentos ao cadastro atualizado (código + nome, preferindo ativo).
-  // Feito em uma única operação no banco via função revincular_movimentos().
-  const { data: vincData, error: vincError } = await db.rpc("revincular_movimentos" as never);
-  if (vincError) throw new Error(`movimentos: ${vincError.message}`);
-  const vinculados = Number(vincData ?? 0);
+  // Feito em uma única operação no banco via função painel.revincular_movimentos().
+  const [vinc] = await db`select painel.revincular_movimentos() as n`;
+  const vinculados = Number(vinc?.["n"] ?? 0);
 
-  await db.from("importacoes").insert({
-    tipo: "azure",
-    arquivo: `Sincronização Azure (${origem})`,
-    competencia,
-    linhas: empregados.length + linhas13.length + linhasFer.length + linhasProg.length + linhasMov.length,
-    status: "ok",
-  });
+  await db`insert into painel.importacoes (tipo, arquivo, competencia, linhas, status) values
+    ('azure', ${`Sincronização Azure (${origem})`}, ${competencia},
+     ${empregados.length + linhas13.length + linhasFer.length + linhasProg.length + linhasMov.length}, 'ok')`;
 
   return {
     empregados: empregados.length,

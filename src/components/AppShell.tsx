@@ -14,7 +14,8 @@ import {
   BookOpen,
   Receipt,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { useQueryClient } from "@tanstack/react-query";
+import { sair } from "@/lib/auth.functions";
 import { useProfile, useRoles, useSession } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,7 @@ export function AppShell({
 }) {
   const { session, loading, user } = useSession();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: roles = [], isLoading: loadingRoles } = useRoles(user?.id);
   const { data: profile } = useProfile(user?.id);
@@ -108,7 +110,8 @@ export function AppShell({
             size="sm"
             className="mt-3 w-full justify-start px-2 text-muted-foreground"
             onClick={async () => {
-              await supabase.auth.signOut();
+              await sair();
+              qc.clear();
               navigate({ to: "/auth" });
             }}
           >
