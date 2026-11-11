@@ -19,13 +19,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 export const Route = createFileRoute("/usuarios")({
   head: () => ({
     meta: [
-      { title: "Usuários e Acessos | Folha Analytics" },
+      { title: "Usuários e Acessos | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Gerencie perfis e papéis de acesso ao painel da folha: diretoria, gestor, RH, financeiro.",
       },
-      { property: "og:title", content: "Usuários e Acessos | Folha Analytics" },
+      { property: "og:title", content: "Usuários e Acessos | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Controle de papéis e permissões do painel da folha de pagamento.",

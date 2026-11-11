@@ -52,13 +52,13 @@ import {
 export const Route = createFileRoute("/rh")({
   head: () => ({
     meta: [
-      { title: "Indicadores de RH | Folha Analytics" },
+      { title: "Indicadores de RH | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Headcount, turnover, absenteísmo e horas extras com filtros por empresa, departamento, centro de custo, função e cargo.",
       },
-      { property: "og:title", content: "Indicadores de RH | Folha Analytics" },
+      { property: "og:title", content: "Indicadores de RH | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Painel de RH com headcount, turnover, absenteísmo e horas extras.",

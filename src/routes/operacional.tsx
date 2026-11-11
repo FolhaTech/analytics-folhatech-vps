@@ -25,13 +25,13 @@ import { brl, competenciaLabel, csvDownload, dateBR, num } from "@/lib/format";
 export const Route = createFileRoute("/operacional")({
   head: () => ({
     meta: [
-      { title: "Painel Operacional | Folha Analytics" },
+      { title: "Painel Operacional | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Conferência de rubricas lançamento a lançamento e ficha completa de cada empregado.",
       },
-      { property: "og:title", content: "Painel Operacional | Folha Analytics" },
+      { property: "og:title", content: "Painel Operacional | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Conferência de lançamentos e ficha do empregado.",

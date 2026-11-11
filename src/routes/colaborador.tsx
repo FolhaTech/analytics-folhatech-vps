@@ -26,13 +26,13 @@ import { brl, csvDownload, dateBR, num } from "@/lib/format";
 export const Route = createFileRoute("/colaborador")({
   head: () => ({
     meta: [
-      { title: "Colaboradores | Folha Analytics" },
+      { title: "Colaboradores | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Ficha completa dos colaboradores: dados cadastrais, contrato, contato, documentos e situação com filtros e exportação.",
       },
-      { property: "og:title", content: "Colaboradores | Folha Analytics" },
+      { property: "og:title", content: "Colaboradores | Folhatech Analytics" },
       {
         property: "og:description",
         content:

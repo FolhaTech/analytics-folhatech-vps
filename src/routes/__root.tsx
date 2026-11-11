@@ -79,13 +79,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Folha Analytics | Painel da folha de pagamento" },
+      { title: "Folhatech Analytics | Painel da folha de pagamento" },
       {
         name: "description",
         content:
           "Análise estratégica, tática e operacional da folha de pagamento: custos, encargos, provisões, férias e alertas.",
       },
-      { property: "og:title", content: "Folha Analytics" },
+      { property: "og:title", content: "Folhatech Analytics" },
       {
         property: "og:description",
         content: "Painel de análise da folha de pagamento por nível de decisão.",

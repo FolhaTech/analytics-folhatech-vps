@@ -42,13 +42,13 @@ import { brl, brlCompact, competenciaLabel, num, pct } from "@/lib/format";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Painel Estratégico | Folha Analytics" },
+      { title: "Painel Estratégico | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Custo total de pessoal, encargos, provisões e headcount da folha de pagamento em visão estratégica.",
       },
-      { property: "og:title", content: "Painel Estratégico | Folha Analytics" },
+      { property: "og:title", content: "Painel Estratégico | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Visão executiva do custo de pessoal, encargos e provisões.",

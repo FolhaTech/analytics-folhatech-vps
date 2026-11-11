@@ -5,9 +5,9 @@ import { Lock } from "lucide-react";
 export const Route = createFileRoute("/fiscal")({
   head: () => ({
     meta: [
-      { title: "Fiscal | Folha Analytics" },
+      { title: "Fiscal | Folhatech Analytics" },
       { name: "description", content: "Visão fiscal da folha de pagamento." },
-      { property: "og:title", content: "Fiscal | Folha Analytics" },
+      { property: "og:title", content: "Fiscal | Folhatech Analytics" },
       { property: "og:description", content: "Visão fiscal da folha de pagamento." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

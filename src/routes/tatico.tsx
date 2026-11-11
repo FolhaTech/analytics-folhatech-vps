@@ -33,13 +33,13 @@ import { brl, brlCompact, competenciaLabel, csvDownload, dateBR, num, pct } from
 export const Route = createFileRoute("/tatico")({
   head: () => ({
     meta: [
-      { title: "Painel Tático | Folha Analytics" },
+      { title: "Painel Tático | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Custo por departamento e cargo, horas extras e calendário de férias da equipe.",
       },
-      { property: "og:title", content: "Painel Tático | Folha Analytics" },
+      { property: "og:title", content: "Painel Tático | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Custo por área, horas extras e planejamento de férias.",

@@ -20,6 +20,7 @@ import { useProfile, useRoles, useSession } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Marca } from "@/components/Marca";
 import { AlterarSenhaDialog } from "@/components/AlterarSenhaDialog";
 
 const NAV: { to: string; label: string; icon: typeof BarChart3; adminOnly?: boolean }[] = [
@@ -75,7 +76,7 @@ export function AppShell({
       <aside className="hidden w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex">
         <div className="px-5 py-6">
           <p className="font-display text-lg font-semibold text-sidebar-foreground">
-            Folha<span className="text-primary">.</span>Analytics
+            <Marca />
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Gestão de pessoal</p>
         </div>

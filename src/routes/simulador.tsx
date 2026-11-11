@@ -17,13 +17,13 @@ import { brl, competenciaLabel, num, pct } from "@/lib/format";
 export const Route = createFileRoute("/simulador")({
   head: () => ({
     meta: [
-      { title: "Simulador de Cenários | Folha Analytics" },
+      { title: "Simulador de Cenários | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Simule reajustes salariais, redução de horas extras e variação de headcount no custo da folha.",
       },
-      { property: "og:title", content: "Simulador de Cenários | Folha Analytics" },
+      { property: "og:title", content: "Simulador de Cenários | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Impacto de reajustes, horas extras e headcount no custo de pessoal.",

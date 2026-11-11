@@ -14,13 +14,13 @@ import { brl, dateBR, num, pct } from "@/lib/format";
 export const Route = createFileRoute("/alertas")({
   head: () => ({
     meta: [
-      { title: "Alertas | Folha Analytics" },
+      { title: "Alertas | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Férias vencidas ou a vencer, horas extras acima do limite e riscos trabalhistas da folha.",
       },
-      { property: "og:title", content: "Alertas | Folha Analytics" },
+      { property: "og:title", content: "Alertas | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Riscos de férias, horas extras e desligamentos monitorados.",

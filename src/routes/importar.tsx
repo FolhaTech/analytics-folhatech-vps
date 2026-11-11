@@ -20,13 +20,13 @@ import { competenciaLabel, num } from "@/lib/format";
 export const Route = createFileRoute("/importar")({
   head: () => ({
     meta: [
-      { title: "Importar Folha | Folha Analytics" },
+      { title: "Importar Folha | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Importe as 5 planilhas da folha: movimentos, empregados, provisões de 13º e férias e programação de férias.",
       },
-      { property: "og:title", content: "Importar Folha | Folha Analytics" },
+      { property: "og:title", content: "Importar Folha | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Carga mensal das planilhas da folha de pagamento em um único envio.",

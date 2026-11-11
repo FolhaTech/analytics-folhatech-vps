@@ -12,13 +12,13 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Entrar | Folha Analytics" },
+      { title: "Entrar | Folhatech Analytics" },
       {
         name: "description",
         content:
           "Acesse o painel de análise da folha de pagamento: custos, provisões, férias e alertas.",
       },
-      { property: "og:title", content: "Entrar | Folha Analytics" },
+      { property: "og:title", content: "Entrar | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Acesso restrito ao painel de análise da folha de pagamento.",
@@ -59,9 +59,9 @@ function AuthPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="hidden flex-col justify-between border-r border-border bg-sidebar p-12 lg:flex">
-        <p className="font-display text-xl font-semibold">
-          Folha<span className="text-primary">.</span>Analytics
-        </p>
+        <div className="w-fit rounded-2xl bg-white p-4 shadow-sm">
+          <img src="/logo-folhatech.png" alt="Folhatech - Tecnologia em folha de pagamento" className="h-40 w-auto" />
+        </div>
         <div>
           <h2 className="font-display text-4xl font-semibold leading-tight">
             A folha de pagamento em três níveis de decisão.
@@ -82,6 +82,7 @@ function AuthPage() {
           <ThemeToggle />
         </div>
         <div className="w-full max-w-sm">
+          <img src="/logo-folhatech.png" alt="Folhatech" className="mb-6 h-28 w-auto rounded-xl bg-white p-2 lg:hidden" />
           <h1 className="font-display text-2xl font-semibold">
             Entrar
           </h1>
