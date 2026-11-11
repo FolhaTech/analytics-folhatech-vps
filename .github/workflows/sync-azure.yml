@@ -1,0 +1,17 @@
+name: Sincronizar Azure
+
+# 11:00 e 22:00 UTC = 8h e 19h no horário de Brasília (UTC-3).
+on:
+  schedule:
+    - cron: "0 11,22 * * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar /api/public/sync-azure
+        run: |
+          curl -fsS --max-time 280 -X POST \
+            -H "Authorization: Bearer ${{ secrets.AZURE_SYNC_TOKEN }}" \
+            https://analytics-folhatech.vercel.app/api/public/sync-azure
