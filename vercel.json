@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/public/sync-azure", "schedule": "0 11,22 * * *" }
+  ]
+}
