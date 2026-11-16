@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, FileSpreadsheet, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
-import { sincronizarAzureAgora } from "@/lib/azure.functions";
+import { obterStatusSincronizacao, sincronizarAzureAgora } from "@/lib/azure.functions";
 import { AppShell } from "@/components/AppShell";
 import { Panel } from "@/components/Kpi";
 import { Button } from "@/components/ui/button";
@@ -78,6 +78,16 @@ function Importar() {
   }
 
   const autorizado = roles.includes("admin");
+  const { data: status } = useQuery({
+    queryKey: ["sync-status"],
+    enabled: autorizado,
+    queryFn: () => obterStatusSincronizacao(),
+    refetchInterval: 60_000,
+  });
+  const quando = (iso: string | null | undefined) =>
+    iso
+      ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })
+      : "—";
   const compISO = `${competencia}-01`;
 
   async function onFiles(files: FileList) {
@@ -167,6 +177,35 @@ function Importar() {
               </Button>
             }
           >
+            <dl className="mb-3 grid gap-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">Última sincronização</dt>
+                <dd className="mt-0.5 font-medium">
+                  {status?.ultimaSincronizacao ? quando(status.ultimaSincronizacao) : "Ainda não sincronizado"}
+                  {status?.origemSincronizacao ? (
+                    <span className="ml-1 font-normal text-muted-foreground">({status.origemSincronizacao})</span>
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">Última alteração na origem</dt>
+                <dd className="mt-0.5 font-medium">
+                  {quando(status?.ultimaAlteracaoOrigem)}
+                  {status?.alteracoesPendentes ? (
+                    <span className="ml-2 rounded bg-warning/20 px-1.5 py-0.5 text-xs font-normal text-warning-foreground">
+                      há alterações novas na origem
+                    </span>
+                  ) : null}
+                </dd>
+                <dd className="text-xs text-muted-foreground">Percebida na sincronização; pode ter ocorrido desde a anterior.</dd>
+              </div>
+              <div>
+                <dt className="text-xs uppercase text-muted-foreground">Último mês de movimentos</dt>
+                <dd className="mt-0.5 font-medium">
+                  {status?.ultimoMesMovimentos ? competenciaLabel(status.ultimoMesMovimentos.slice(0, 7)) : "—"}
+                </dd>
+              </div>
+            </dl>
             {ultimaSync ? (
               <p className="text-sm text-muted-foreground">
                 Última sincronização: {num(ultimaSync.empregados, 0)} colaboradores ·{" "}

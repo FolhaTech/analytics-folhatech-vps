@@ -90,6 +90,7 @@ function mapEmpregado(r: unknown[]): Row | null {
 
 export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
   const db = getSql();
+  const assinatura = await assinaturaOrigem(); // lida antes de copiar: o que mudar depois entra na próxima
   const d = new Date();
   const competencia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 
@@ -237,6 +238,8 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     ('azure', ${`Sincronização Azure (${origem})`}, ${competencia},
      ${empregados.length + linhas13.length + linhasFer.length + linhasProg.length + linhasMov.length}, 'ok')`;
 
+  await registrarAssinatura(assinatura);
+
   return {
     empregados: empregados.length,
     provisoes_13: linhas13.length,
@@ -245,5 +248,51 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     movimentos: linhasMov.length,
     movimentos_vinculados: vinculados,
     competencia,
+  };
+}
+
+const TABELAS_ORIGEM = [
+  "empregados",
+  "movimentos",
+  "provisao_decimo_terc_salario",
+  "provisao_de_ferias",
+  "programacao_de_ferias",
+];
+
+/** Soma dos contadores de escrita (inserções + atualizações + exclusões) das tabelas de origem.
+ * O Postgres não guarda a data de modificação, então uma mudança é percebida quando este número muda. */
+export async function assinaturaOrigem(): Promise<string> {
+  const db = getSql();
+  const [r] = await db`select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::text as s
+    from pg_stat_user_tables where schemaname = 'public' and relname in ${db(TABELAS_ORIGEM)}`;
+  return String(r?.["s"] ?? "0");
+}
+
+/** Registra a assinatura vista na sincronização; guarda quando a origem mudou pela última vez. */
+export async function registrarAssinatura(assinatura: string) {
+  const db = getSql();
+  await db`insert into painel.sync_estado (id, assinatura, alterado_em, verificado_em)
+    values (true, ${assinatura}, now(), now())
+    on conflict (id) do update set
+      alterado_em = case when painel.sync_estado.assinatura is distinct from excluded.assinatura
+                         then now() else painel.sync_estado.alterado_em end,
+      assinatura = excluded.assinatura,
+      verificado_em = now()`;
+}
+
+export async function statusSincronizacao() {
+  const db = getSql();
+  const [ult] = await db`select arquivo, created_at, linhas from painel.importacoes
+    where tipo = 'azure' order by created_at desc limit 1`;
+  const [est] = await db`select assinatura, alterado_em from painel.sync_estado where id`;
+  const [mov] = await db`select max(competencia) as ultimo from painel.movimentos`;
+  const atual = await assinaturaOrigem();
+  const origem = /\(([^)]+)\)/.exec(String(ult?.["arquivo"] ?? ""))?.[1] ?? null;
+  return {
+    ultimaSincronizacao: (ult?.["created_at"] as string | undefined) ?? null,
+    origemSincronizacao: origem,
+    ultimaAlteracaoOrigem: (est?.["alterado_em"] as string | undefined) ?? null,
+    alteracoesPendentes: !!est && est["assinatura"] !== atual,
+    ultimoMesMovimentos: (mov?.["ultimo"] as string | undefined) ?? null,
   };
 }

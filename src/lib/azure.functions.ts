@@ -7,3 +7,10 @@ export const sincronizarAzureAgora = createServerFn({ method: "POST" })
     const { sincronizarAzure } = await import("@/lib/azure-sync.server");
     return sincronizarAzure("manual");
   });
+
+export const obterStatusSincronizacao = createServerFn({ method: "GET" })
+  .middleware([requireAdmin])
+  .handler(async () => {
+    const { statusSincronizacao } = await import("@/lib/azure-sync.server");
+    return statusSincronizacao();
+  });

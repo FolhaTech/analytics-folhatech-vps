@@ -3,7 +3,7 @@
 //   ADMIN_SENHA=... node scripts/db.mjs admin <email> <nome>
 // Le AZURE_PG_* do ambiente (ou de .env / .env.local na raiz).
 import postgres from "postgres";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { scryptSync, randomBytes } from "node:crypto";
 
 for (const f of [".env", ".env.local"]) {
@@ -27,7 +27,7 @@ const sql = postgres({
 try {
   const [cmd, email, nome] = process.argv.slice(2);
   if (cmd === "migrar") {
-    await sql.file("drizzle/azure/001_painel.sql");
+    for (const f of readdirSync("drizzle/azure").filter((n) => n.endsWith(".sql")).sort()) await sql.file(`drizzle/azure/${f}`);
     const t = await sql`select table_name from information_schema.tables where table_schema='painel' order by 1`;
     console.log("Tabelas no schema painel:", t.map((r) => r.table_name).join(", "));
   } else if (cmd === "admin") {
