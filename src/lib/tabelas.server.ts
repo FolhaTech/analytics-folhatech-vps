@@ -93,8 +93,12 @@ export async function lerPagina(tabela: Tabela, pagina: number, esc: Escopo, adm
       or (t.empregado_id is null and ${pessoa(sql`t.cod_epr`, sql`t.nome_empregado`)}))`;
   else filtro = pessoa(sql`t.cod_epr`, sql`t.nome`);
 
-  if (tabela === "empregados")
-    return sql`select t.* from painel.empregados t, lateral (select t.cod_emp, t.departamento) e
+  if (tabela === "empregados") {
+    const rows = await sql`select t.* from painel.empregados t, lateral (select t.cod_emp, t.departamento) e
       where ${irrestrito ? sql`true` : sql`${comp} and ${dept}`} order by t.nome, t.id limit 1000 offset ${off}`;
+    // CPF, RG e PIS só saem do servidor para admin e RH.
+    if (!admin && !esc.dadosSensiveis) for (const r of rows) r["cpf"] = r["rg"] = r["pis"] = null;
+    return rows;
+  }
   return sql`select t.* from painel.${sql(tabela)} t where ${filtro} order by t.${ordem}, t.id limit 1000 offset ${off}`;
 }

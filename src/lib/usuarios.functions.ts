@@ -86,7 +86,7 @@ export const alterarSenhaUsuario = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { getSql } = await import("@/lib/db.server");
     const { hashSenha } = await import("@/lib/session.server");
-    const r = await getSql()`update painel.users set senha_hash = ${hashSenha(data.senha)} where id = ${data.userId} returning id`;
+    const r = await getSql()`update painel.users set senha_hash = ${hashSenha(data.senha)}, session_version = session_version + 1 where id = ${data.userId} returning id`;
     if (!r.length) throw new Error("Usuário não encontrado");
     return { ok: true };
   });

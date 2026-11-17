@@ -16,6 +16,7 @@ export type SyncResultado = {
   movimentos: number;
   movimentos_vinculados: number;
   competencia: string;
+  avisos: string[];
 };
 
 function azure() {
@@ -88,8 +89,33 @@ function mapEmpregado(r: unknown[]): Row | null {
   };
 }
 
+const LOCK_SYNC = 727001;
+
+/** Executa a sincronização com trava (uma por vez) e registra falhas em painel.importacoes. */
 export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
   const db = getSql();
+  const conexao = await db.reserve(); // a trava de sessão precisa da mesma conexão até o fim
+  try {
+    const [t] = await conexao`select pg_try_advisory_lock(${LOCK_SYNC}) as ok`;
+    if (!t?.["ok"]) throw new Error("Já existe uma sincronização em andamento. Tente novamente em instantes.");
+    try {
+      return await executarSincronizacao(origem);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await db`insert into painel.importacoes (tipo, arquivo, linhas, status, mensagem)
+        values ('azure', ${`Sincronização Azure (${origem})`}, 0, 'erro', ${msg.slice(0, 500)})`.catch(() => undefined);
+      throw e;
+    } finally {
+      await conexao`select pg_advisory_unlock(${LOCK_SYNC})`;
+    }
+  } finally {
+    conexao.release();
+  }
+}
+
+async function executarSincronizacao(origem: string): Promise<SyncResultado> {
+  const db = getSql();
+  const avisos: string[] = [];
   const assinatura = await assinaturaOrigem(); // lida antes de copiar: o que mudar depois entra na próxima
   const d = new Date();
   const competencia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
@@ -113,7 +139,10 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     if (m) unicos.set(`${m.cod_emp}|${m.cod_epr}`, m);
   }
   const empregados = [...unicos.values()];
-  await gravar("empregados", empregados);
+  if (!empregados.length) throw new Error("A origem não trouxe empregados válidos; sincronização interrompida.");
+  await db.begin(async (tx) => {
+    await gravar("empregados", empregados, tx as unknown as typeof db);
+  });
 
   // Provisões e programação: sempre sobrescritas pelo cenário atual
   const linhas13 = p13
@@ -199,7 +228,10 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     ["provisoes_ferias", linhasFer],
     ["programacao_ferias", linhasProg],
   ] as const) {
-    if (!linhas.length) continue;
+    if (!linhas.length) {
+      avisos.push(`Origem sem linhas para ${tabela}; dados anteriores mantidos.`);
+      continue;
+    }
     // Apaga e regrava na mesma transação: se falhar, a tabela anterior é preservada.
     await db.begin(async (tx) => {
       await tx`delete from painel.${tx(tabela)}`;
@@ -234,9 +266,11 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
   const [vinc] = await db`select painel.revincular_movimentos() as n`;
   const vinculados = Number(vinc?.["n"] ?? 0);
 
-  await db`insert into painel.importacoes (tipo, arquivo, competencia, linhas, status) values
+  if (!linhasMov.length) avisos.push("Origem sem movimentos; movimentos anteriores mantidos.");
+  await db`insert into painel.importacoes (tipo, arquivo, competencia, linhas, status, mensagem) values
     ('azure', ${`Sincronização Azure (${origem})`}, ${competencia},
-     ${empregados.length + linhas13.length + linhasFer.length + linhasProg.length + linhasMov.length}, 'ok')`;
+     ${empregados.length + linhas13.length + linhasFer.length + linhasProg.length + linhasMov.length},
+     ${avisos.length ? "aviso" : "ok"}, ${avisos.length ? avisos.join(" ") : null})`;
 
   await registrarAssinatura(assinatura);
 
@@ -248,6 +282,7 @@ export async function sincronizarAzure(origem: string): Promise<SyncResultado> {
     movimentos: linhasMov.length,
     movimentos_vinculados: vinculados,
     competencia,
+    avisos,
   };
 }
 
@@ -283,7 +318,7 @@ export async function registrarAssinatura(assinatura: string) {
 export async function statusSincronizacao() {
   const db = getSql();
   const [ult] = await db`select arquivo, created_at, linhas from painel.importacoes
-    where tipo = 'azure' order by created_at desc limit 1`;
+    where tipo = 'azure' and status in ('ok', 'aviso') order by created_at desc limit 1`;
   const [est] = await db`select assinatura, alterado_em from painel.sync_estado where id`;
   const [mov] = await db`select max(competencia) as ultimo from painel.movimentos`;
   const atual = await assinaturaOrigem();
