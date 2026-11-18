@@ -37,12 +37,12 @@ export const Route = createFileRoute("/tatico")({
       {
         name: "description",
         content:
-          "Custo por departamento e cargo, horas extras e calendário de férias da equipe.",
+          "Custo por empresa e cargo, horas extras e calendário de férias da equipe.",
       },
       { property: "og:title", content: "Painel Tático | Folhatech Analytics" },
       {
         property: "og:description",
-        content: "Custo por área, horas extras e planejamento de férias.",
+        content: "Custo por empresa, horas extras e planejamento de férias.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -167,8 +167,8 @@ function Tatico() {
     return map;
   }, [emps]);
 
-  const porDepto = useMemo(
-    () => agruparPor(filtrados, (m) => m.departamento ?? "Não informado"),
+  const porEmpresa = useMemo(
+    () => agruparPor(filtrados, (m) => m.empresa ?? "Não informado"),
     [filtrados],
   );
   const porCargo = useMemo(
@@ -180,7 +180,7 @@ function Tatico() {
     [filtrados, cargoPorPessoa],
   );
 
-  const totalCusto = porDepto.reduce((s, d) => s + d.custo, 0);
+  const totalCusto = porEmpresa.reduce((s, d) => s + d.custo, 0);
 
   const feriasOrdenadas = useMemo(
     () =>
@@ -193,7 +193,7 @@ function Tatico() {
   return (
     <AppShell
       title="Painel Tático"
-      subtitle="Custo por área, horas extras e planejamento de férias"
+      subtitle="Custo por empresa, horas extras e planejamento de férias"
       actions={
         <Select value={comp} onValueChange={setComp}>
           <SelectTrigger className="w-44">
@@ -273,7 +273,7 @@ function Tatico() {
         </Panel>
 
         <Panel
-          title="Custo por departamento"
+          title="Custo por empresa"
           description="Proventos, encargos e participação no custo total"
           actions={
             <Button
@@ -281,9 +281,9 @@ function Tatico() {
               size="sm"
               onClick={() =>
                 csvDownload(
-                  "custo-por-departamento.csv",
-                  porDepto.map((d) => ({
-                    departamento: d.nome,
+                  "custo-por-empresa.csv",
+                  porEmpresa.map((d) => ({
+                    empresa: d.nome,
                     proventos: d.proventos.toFixed(2),
                     encargos: d.encargos.toFixed(2),
                     horas_extras: d.he.toFixed(2),
@@ -298,7 +298,7 @@ function Tatico() {
         >
           <div className="mb-6 h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={porDepto.slice(0, 10)}>
+              <BarChart data={porEmpresa.slice(0, 10)}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="nome"
@@ -330,7 +330,7 @@ function Tatico() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
-                  <th className="py-2">Departamento</th>
+                  <th className="py-2">Empresa</th>
                   <th className="py-2 text-right">Proventos</th>
                   <th className="py-2 text-right">Encargos</th>
                   <th className="py-2 text-right">Horas extras</th>
@@ -339,7 +339,7 @@ function Tatico() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {porDepto.map((d) => (
+                {porEmpresa.map((d) => (
                   <tr key={d.nome}>
                     <td className="py-2">{d.nome}</td>
                     <td className="py-2 text-right tabular">{brl(d.proventos)}</td>
@@ -373,20 +373,20 @@ function Tatico() {
           </Panel>
 
           <Panel
-            title="Horas extras por departamento"
-            description="Peso das horas extras no custo da área"
+            title="Horas extras por empresa"
+            description="Peso das horas extras no custo da empresa"
           >
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-xs uppercase text-muted-foreground">
-                    <th className="py-2">Departamento</th>
+                    <th className="py-2">Empresa</th>
                     <th className="py-2 text-right">HE</th>
                     <th className="py-2 text-right">% custo</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {porDepto
+                  {porEmpresa
                     .filter((d) => d.he > 0)
                     .sort((a, b) => b.he - a.he)
                     .map((d) => {

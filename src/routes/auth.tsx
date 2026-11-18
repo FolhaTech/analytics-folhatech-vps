@@ -66,15 +66,7 @@ function AuthPage() {
           <h2 className="font-display text-4xl font-semibold leading-tight">
             A folha de pagamento em três níveis de decisão.
           </h2>
-          <p className="mt-4 max-w-md text-sm text-muted-foreground">
-            Custo total de pessoal, provisões de férias e 13º, horas extras por
-            departamento, conferência de rubricas e simulação de reajustes — tudo a
-            partir das planilhas mensais.
-          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Acesso controlado por perfil: diretoria, gestor, RH, financeiro.
-        </p>
       </div>
 
       <div className="relative flex items-center justify-center p-6">
