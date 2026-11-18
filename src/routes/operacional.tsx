@@ -20,7 +20,7 @@ import {
   useEmpregados,
   useMovimentos,
 } from "@/lib/folha";
-import { brl, competenciaLabel, csvDownload, dateBR, num } from "@/lib/format";
+import { brl, competenciaLabel, csvDownload, dateBR, nomeEmpresa, num } from "@/lib/format";
 
 export const Route = createFileRoute("/operacional")({
   head: () => ({
@@ -153,7 +153,7 @@ function Operacional() {
                 {[
                   ["Cargo", ficha.cargo],
                   ["Departamento", ficha.departamento],
-                  ["Empresa", ficha.empresa],
+                  ["Empresa", ficha.empresa ? nomeEmpresa(ficha.empresa) : ficha.empresa],
                   ["Admissão", dateBR(ficha.admissao)],
                   ["Salário base", ficha.salario ? brl(ficha.salario) : "—"],
                   ["Situação", ficha.data_demissao ? `Desligado em ${dateBR(ficha.data_demissao)}` : "Ativo"],

@@ -51,3 +51,7 @@ export function csvDownload(filename: string, rows: Record<string, unknown>[]) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+/** Remove o código numérico que antecede o nome da empresa ("1 - Loja X" -> "Loja X"). */
+export const nomeEmpresa = (s: string | null | undefined) =>
+  (s ?? "").replace(/^\s*\d+\s*-\s*/, "").trim() || "Não informado";

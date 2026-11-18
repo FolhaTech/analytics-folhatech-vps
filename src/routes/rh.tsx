@@ -47,6 +47,7 @@ import {
   dateBR,
   num,
   pct,
+  nomeEmpresa,
 } from "@/lib/format";
 
 export const Route = createFileRoute("/rh")({
@@ -95,11 +96,13 @@ function FiltroSelect({
   value,
   onChange,
   options,
+  format,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: string[];
+  format?: (v: string) => string;
 }) {
   return (
     <div className="min-w-40 flex-1">
@@ -114,7 +117,7 @@ function FiltroSelect({
           <SelectItem value={TODOS}>Todos</SelectItem>
           {options.map((o) => (
             <SelectItem key={o} value={o}>
-              {o}
+              {format ? format(o) : o}
             </SelectItem>
           ))}
         </SelectContent>
@@ -500,6 +503,7 @@ function RH() {
         >
           <div className="flex flex-wrap gap-3">
             <FiltroSelect
+              format={nomeEmpresa}
               label="Empresa"
               value={f.empresa}
               onChange={(v) => setF((s) => ({ ...s, empresa: v }))}

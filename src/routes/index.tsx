@@ -37,7 +37,7 @@ import {
   type Empregado,
   type Movimento,
 } from "@/lib/folha";
-import { brl, brlCompact, competenciaLabel, num, pct } from "@/lib/format";
+import { brl, brlCompact, competenciaLabel, num, pct, nomeEmpresa } from "@/lib/format";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -81,11 +81,13 @@ function FiltroSelect({
   value,
   onChange,
   options,
+  format,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: string[];
+  format?: (v: string) => string;
 }) {
   return (
     <div className="min-w-40 flex-1">
@@ -100,7 +102,7 @@ function FiltroSelect({
           <SelectItem value={TODOS}>Todos</SelectItem>
           {options.map((o) => (
             <SelectItem key={o} value={o}>
-              {o}
+              {format ? format(o) : o}
             </SelectItem>
           ))}
         </SelectContent>
@@ -186,7 +188,7 @@ function Estrategico() {
   }, [filtrados]);
 
   const porEmpresa = useMemo(
-    () => agruparPor(filtrados, (m) => m.empresa ?? "Não informado").slice(0, 6),
+    () => agruparPor(filtrados, (m) => nomeEmpresa(m.empresa)).slice(0, 6),
     [filtrados],
   );
 
@@ -268,7 +270,7 @@ function Estrategico() {
                   </SelectContent>
                 </Select>
               </div>
-              <FiltroSelect label="Empresa" value={empresa} onChange={setEmpresa} options={opcoesEmpresa} />
+              <FiltroSelect format={nomeEmpresa} label="Empresa" value={empresa} onChange={setEmpresa} options={opcoesEmpresa} />
               <FiltroSelect label="Departamento" value={depto} onChange={setDepto} options={opcoesDepto} />
               <FiltroSelect label="Centro de custo" value={centro} onChange={setCentro} options={opcoesCentro} />
               <FiltroSelect label="Função" value={funcao} onChange={setFuncao} options={opcoesFuncao} />
