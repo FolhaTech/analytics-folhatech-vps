@@ -99,7 +99,8 @@ async function fetchAll<T>(table: TabelaNome, _order?: string): Promise<T[]> {
   const out: T[] = [];
   // Lê páginas de 1000 linhas em paralelo (4 por vez).
   const lote = 4;
-  for (let inicio = 0; inicio < 40; inicio += lote) {
+  // Até 200 páginas (200 mil linhas), o mesmo teto aceito pelo servidor; para quando uma página vem incompleta.
+  for (let inicio = 0; inicio < 200; inicio += lote) {
     const pages = await Promise.all(
       Array.from({ length: lote }, (_, i) => lerPaginaTabela({ data: { tabela: table, pagina: inicio + i } })),
     );
