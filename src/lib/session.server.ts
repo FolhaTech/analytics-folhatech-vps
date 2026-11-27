@@ -1,7 +1,7 @@
 // Senhas (scrypt), sessão em cookie assinado (HMAC-SHA256) e contexto do usuário. Somente servidor.
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
-import { getSql } from "@/lib/db.server";
+import { exec, iso, q } from "@/lib/db.server";
 
 const COOKIE = "folha_session";
 const TTL = 60 * 60 * 24 * 7;
@@ -93,24 +93,23 @@ export async function carregarContexto(): Promise<Contexto | null> {
   const sessao = lerSessao();
   if (!sessao) return null;
   const id = sessao.id;
-  const sql = getSql();
-  const [u] = await sql`select id, email, nome, departamento, created_at, session_version from painel.users where id = ${id}`;
+  const [u] = await q("select id, email, nome, departamento, created_at, session_version from users where id = ?", [id]);
   if (!u || (u["session_version"] as number) !== sessao.versao) return null;
-  const roles = (await sql`select role from painel.user_roles where user_id = ${id}`).map((r) => r["role"] as AppRole);
-  const [acc] = await sql`select all_companies, company_codes from painel.user_company_access where user_id = ${id}`;
+  const roles = (await q("select role from user_roles where user_id = ?", [id])).map((r) => r["role"] as AppRole);
+  const [acc] = await q("select all_companies, company_codes from user_company_access where user_id = ?", [id]);
   const isAdmin = roles.includes("admin");
   return {
     userId: u["id"] as string,
     email: u["email"] as string,
     nome: (u["nome"] as string | null) ?? null,
     departamento: (u["departamento"] as string | null) ?? null,
-    createdAt: u["created_at"] as string,
+    createdAt: iso(u["created_at"]) as string,
     roles,
     isAdmin,
     escopo: {
       // Sem registro de escopo = acesso legado a todas as empresas.
-      allCompanies: isAdmin || !acc || (acc["all_companies"] as boolean),
-      codes: (acc?.["company_codes"] as number[] | undefined) ?? [],
+      allCompanies: isAdmin || !acc || !!acc["all_companies"],
+      codes: codigosEmpresa(acc?.["company_codes"]),
       fullDept: roles.some((r) => VISAO_TOTAL.includes(r)),
       dept: (u["departamento"] as string | null) ?? null,
       dadosSensiveis: isAdmin || roles.includes("rh"),
@@ -118,33 +117,40 @@ export async function carregarContexto(): Promise<Contexto | null> {
   };
 }
 
+function codigosEmpresa(v: unknown): number[] {
+  const lista = typeof v === "string" ? (JSON.parse(v) as unknown) : v;
+  return Array.isArray(lista) ? lista.map(Number).filter(Number.isFinite) : [];
+}
+
 const MAX_TENTATIVAS = 5;
 const JANELA_MIN = 15;
 
 /** Lança erro se alguma chave (e-mail ou IP) estiver bloqueada por excesso de tentativas. */
 export async function checarBloqueioLogin(chaves: string[]) {
-  const sql = getSql();
-  const [b] = await sql`select max(bloqueado_ate) as ate from painel.login_tentativas
-    where chave in ${sql(chaves)} and bloqueado_ate > now()`;
+  const [b] = await q(
+    "select max(bloqueado_ate) as ate from login_tentativas where chave in (?) and bloqueado_ate > UTC_TIMESTAMP(3)",
+    [chaves],
+  );
   if (b?.["ate"]) throw new Error("Muitas tentativas de login. Tente novamente em alguns minutos.");
 }
 
 export async function registrarFalhaLogin(chaves: string[]) {
-  const sql = getSql();
+  // No MySQL as atribuições valem na ordem escrita: bloqueado_ate e tentativas usam os valores antigos
+  // porque atualizado_em (a última) só muda no fim.
   for (const chave of chaves) {
-    await sql`insert into painel.login_tentativas (chave, tentativas, atualizado_em) values (${chave}, 1, now())
-      on conflict (chave) do update set
+    await exec(
+      `insert into login_tentativas (chave, tentativas, atualizado_em) values (?, 1, UTC_TIMESTAMP(3))
+      on duplicate key update
         bloqueado_ate = case
-          when painel.login_tentativas.atualizado_em >= now() - make_interval(mins => ${JANELA_MIN})
-               and painel.login_tentativas.tentativas + 1 >= ${MAX_TENTATIVAS}
-          then now() + make_interval(mins => ${JANELA_MIN}) else null end,
-        tentativas = case when painel.login_tentativas.atualizado_em < now() - make_interval(mins => ${JANELA_MIN})
-                          then 1 else painel.login_tentativas.tentativas + 1 end,
-        atualizado_em = now()`;
+          when atualizado_em >= UTC_TIMESTAMP(3) - interval ? minute and tentativas + 1 >= ?
+          then UTC_TIMESTAMP(3) + interval ? minute else null end,
+        tentativas = case when atualizado_em < UTC_TIMESTAMP(3) - interval ? minute then 1 else tentativas + 1 end,
+        atualizado_em = UTC_TIMESTAMP(3)`,
+      [chave, JANELA_MIN, MAX_TENTATIVAS, JANELA_MIN, JANELA_MIN],
+    );
   }
 }
 
 export async function limparFalhasLogin(chaves: string[]) {
-  const sql = getSql();
-  await sql`delete from painel.login_tentativas where chave in ${sql(chaves)}`;
+  await exec("delete from login_tentativas where chave in (?)", [chaves]);
 }

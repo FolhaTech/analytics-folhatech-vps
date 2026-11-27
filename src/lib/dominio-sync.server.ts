@@ -1,0 +1,368 @@
+// Sincronização: banco "bethadba" (réplica do Domínio no MySQL da VPS) -> tabelas do painel (banco "folhatech").
+// Somente servidor. As consultas ficam em sql/*.sql (somente SELECT) e são lidas com o mesmo usuário do MySQL.
+import { classificarFamilia } from "@/lib/payroll-parser";
+import { exec, getPool, iso, q, transacao, type Row } from "@/lib/db.server";
+import { gravar } from "@/lib/tabelas.server";
+import empregadosSql from "../../sql/empregados.sql?raw";
+import movimentosSql from "../../sql/movimentos.sql?raw";
+import programacaoSql from "../../sql/programacao_de_ferias.sql?raw";
+import provFeriasSql from "../../sql/provisao_de_ferias.sql?raw";
+import prov13Sql from "../../sql/provisao_decimo_terc_salario.sql?raw";
+
+export type SyncResultado = {
+  empregados: number;
+  provisoes_13: number;
+  provisoes_ferias: number;
+  programacao_ferias: number;
+  movimentos: number;
+  movimentos_vinculados: number;
+  competencia: string;
+  meses_movimentos: string[];
+  segundos: number;
+  avisos: string[];
+};
+
+const txt = (v: unknown): string | null => {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return s === "" ? null : s;
+};
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const mesStr = (ano: number, mes0: number) => {
+  const d = new Date(Date.UTC(ano, mes0, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
+};
+
+/** Troca {{PARAMETROS}} (datas AAAA-MM-DD) no texto da consulta. */
+function montar(sql: string, parametros: Record<string, string> = {}): string {
+  let s = sql;
+  for (const [chave, valor] of Object.entries(parametros)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) throw new Error(`Parâmetro ${chave} inválido`);
+    s = s.split(`{{${chave}}}`).join(valor);
+  }
+  const falta = /\{\{(\w+)\}\}/.exec(s);
+  if (falta) throw new Error(`Parâmetro ${falta[1]} não informado`);
+  return s;
+}
+
+/** Tabelas de origem observadas para saber se o Domínio mudou desde a última sincronização. */
+const TABELAS_ORIGEM = ["foempregados", "fomovtoserv", "foprovisoes", "foprovisoes_valores", "foferias_aquisitivos", "foferias_programacao"];
+
+export async function assinaturaOrigem(): Promise<string> {
+  const c = await getPool().getConnection();
+  try {
+    await c.query("set session information_schema_stats_expiry = 0");
+    const rows = await q(
+      "select max(update_time) as u, sum(table_rows) as n from information_schema.tables where table_schema = 'bethadba' and table_name in (?)",
+      [TABELAS_ORIGEM],
+      c,
+    );
+    return `${rows[0]?.["u"] ?? ""}|${rows[0]?.["n"] ?? ""}`;
+  } finally {
+    c.release();
+  }
+}
+
+const LOCK = "folhatech_sync";
+
+/** Executa a sincronização com trava (uma por vez) e registra falhas em importacoes. */
+export async function sincronizarDominio(origem: string): Promise<SyncResultado> {
+  const c = await getPool().getConnection(); // a trava é da sessão: precisa da mesma conexão até o fim
+  try {
+    const [t] = await q("select get_lock(?, 0) as ok", [LOCK], c);
+    if (Number(t?.["ok"]) !== 1) throw new Error("Já existe uma sincronização em andamento. Tente novamente em instantes.");
+    try {
+      return await executar(origem);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await exec(
+        "insert into importacoes (tipo, arquivo, linhas, status, mensagem) values ('dominio', ?, 0, 'erro', ?)",
+        [`Sincronização Domínio (${origem})`, msg.slice(0, 500)],
+      ).catch(() => undefined);
+      throw e;
+    } finally {
+      await q("select release_lock(?)", [LOCK], c).catch(() => undefined);
+    }
+  } finally {
+    c.release();
+  }
+}
+
+async function executar(origem: string): Promise<SyncResultado> {
+  const t0 = Date.now();
+  const avisos: string[] = [];
+  const assinatura = await assinaturaOrigem(); // lida antes de copiar: o que mudar depois entra na próxima
+
+  const fixa = process.env["COMPETENCIA"]; // opcional: AAAA-MM
+  let competencia: string;
+  if (fixa && /^\d{4}-\d{2}$/.test(fixa)) competencia = `${fixa}-01`;
+  else {
+    const [r] = await q("select max(competencia) as c from bethadba.foprovisoes where tipo = 1");
+    const cmp = txt(r?.["c"]);
+    if (!cmp) throw new Error("Não encontrei competência de provisão no banco do Domínio.");
+    competencia = cmp.slice(0, 8) + "01";
+  }
+
+  const [emp, p13, pfer, prog] = await Promise.all([
+    q(montar(empregadosSql)),
+    q(montar(prov13Sql, { COMPETENCIA: competencia })),
+    q(montar(provFeriasSql, { COMPETENCIA: competencia })),
+    q(montar(programacaoSql)),
+  ]);
+
+  const unicos = new Map<string, Row>();
+  for (const r of emp) {
+    const m = mapEmpregado(r);
+    if (m) unicos.set(`${m.cod_emp}|${m.cod_epr}`, m);
+  }
+  const empregados = [...unicos.values()];
+  if (!empregados.length) throw new Error("O banco do Domínio não trouxe empregados; sincronização interrompida.");
+  await transacao(async (tx) => {
+    await gravar("empregados", empregados, tx);
+  });
+
+  const linhas13 = p13
+    .filter((r) => txt(r["nome"]))
+    .map((r) => ({
+      competencia,
+      cod_epr: num(r["cod"]),
+      nome: String(r["nome"]).trim(),
+      admissao: txt(r["admissao"]),
+      avos: txt(r["avos"]),
+      valor: num(r["decimo_terc_salario"]),
+      vantagens: num(r["medias"]),
+      decimo_salario: num(r["adto_decimo_terceiro"]),
+      devido: num(r["valor_devido"]),
+      do_mes: num(r["mes"]),
+      inss: num(r["inss"]),
+      fgts: num(r["fgts"]),
+      pis: 0,
+    }));
+  const linhasFer = pfer
+    .filter((r) => txt(r["nome"]))
+    .map((r) => ({
+      competencia,
+      cod_epr: num(r["cod"]),
+      nome: String(r["nome"]).trim(),
+      vencimento: txt(r["vcto_ferias"]),
+      dias_vencidos: num(r["dias_ferias"]),
+      dias_proporcionais: num(r["proporcional"]),
+      faltas: num(r["faltas"]),
+      ferias: num(r["ferias"]),
+      vantagens: num(r["medias"]),
+      um_terco: num(r["decimo_terc_ferias"]),
+      devido: num(r["devido"]),
+      do_mes: num(r["mes"]),
+      inss: num(r["inss"]),
+      fgts: num(r["fgts"]),
+      pis: 0,
+    }));
+  const linhasProg = prog
+    .filter((r) => txt(r["nome"]))
+    .map((r) => ({
+      cod_epr: num(r["cod"]),
+      nome: String(r["nome"]).trim(),
+      admissao: txt(r["admissao"]),
+      vencimento: txt(r["vecto_ferias"]),
+      vencidas: num(r["ferias_vencidas"]),
+      avos: txt(r["proporcional"]),
+      inicio: txt(r["inicio_gozo_ferias"]),
+      fim: txt(r["fim_aquisitivo"]),
+      dias_direito: num(r["direito"]),
+      gozados: num(r["dias_gozados"]),
+      restante: num(r["dias_restante"]),
+      limite: txt(r["limite"]),
+      dias_afast: num(r["dias_afastado"]),
+      dias_faltas: num(r["quantidade_faltas"]),
+    }));
+
+  for (const [tabela, linhas] of [
+    ["provisoes_13", linhas13],
+    ["provisoes_ferias", linhasFer],
+    ["programacao_ferias", linhasProg],
+  ] as const) {
+    if (!linhas.length) {
+      avisos.push(`Origem sem linhas para ${tabela}; dados anteriores mantidos.`);
+      continue;
+    }
+    // Apaga e regrava na mesma transação: se falhar, a tabela anterior é preservada.
+    await transacao(async (tx) => {
+      await exec(`delete from \`${tabela}\``, [], tx);
+      await gravar(tabela, linhas as unknown as Row[], tx);
+    });
+  }
+
+  // Movimentos: janela dos últimos N meses (MOVIMENTOS_MESES, padrão 6). Regrava os 2 meses mais
+  // recentes e os meses da janela que ainda não existem no painel; meses fechados já gravados ficam.
+  const meses = Math.min(24, Math.max(1, Number(process.env["MOVIMENTOS_MESES"]) || 6));
+  const hoje = new Date();
+  const janela: string[] = [];
+  for (let i = meses - 1; i >= 0; i--) janela.push(mesStr(hoje.getFullYear(), hoje.getMonth() - i));
+  const existentes = new Set(
+    (await q("select distinct competencia from movimentos")).map((r) => String(r["competencia"]).slice(0, 10)),
+  );
+  const recentes = new Set(janela.slice(-2));
+  const regravar = janela.filter((m) => recentes.has(m) || !existentes.has(m));
+  let totalMov = 0;
+  for (const mes of regravar) {
+    const [ano, m] = [Number(mes.slice(0, 4)), Number(mes.slice(5, 7))];
+    const fim = mesStr(ano, m); // mês seguinte (m já é 1-based)
+    const mov = await q(montar(movimentosSql, { MOV_INICIO: mes, MOV_FIM: fim }));
+    const linhas = mov
+      .filter((r) => txt(r["nome_colaborador"]) && txt(r["rubrica"]))
+      .map((r) => {
+        const tipo = String(r["tipo"] ?? "").trim().toUpperCase().slice(0, 1);
+        return {
+          competencia: txt(r["competencia"]),
+          cod_emp: num(r["cod_empresa"]),
+          cod_epr: num(r["cod_empregado"]),
+          nome_empregado: String(r["nome_colaborador"]).trim(),
+          codigo_rubrica: Number.isFinite(Number(r["codigo"])) ? Number(r["codigo"]) : null,
+          rubrica: String(r["rubrica"]).trim(),
+          tipo,
+          familia: classificarFamilia(String(r["rubrica"] ?? ""), tipo),
+          unidade: txt(r["unidade"]),
+          valor_calculado: num(r["valor"]),
+          valor_informado: num(r["referencia"]),
+          empresa: txt(r["empresa"]),
+          importacao_id: null,
+        };
+      });
+    if (!linhas.length) {
+      avisos.push(`Origem sem movimentos em ${mes.slice(0, 7)}; dados anteriores mantidos.`);
+      continue;
+    }
+    await transacao(async (tx) => {
+      await exec("delete from movimentos where competencia = ?", [mes], tx);
+      await gravar("movimentos", linhas as unknown as Row[], tx);
+    });
+    totalMov += linhas.length;
+  }
+
+  const vinculados = await revincularMovimentos();
+
+  await exec(
+    "insert into importacoes (tipo, arquivo, competencia, linhas, status, mensagem) values ('dominio', ?, ?, ?, ?, ?)",
+    [
+      `Sincronização Domínio (${origem})`,
+      competencia,
+      empregados.length + linhas13.length + linhasFer.length + linhasProg.length + totalMov,
+      avisos.length ? "aviso" : "ok",
+      avisos.length ? avisos.join(" ").slice(0, 1000) : null,
+    ],
+  );
+  await registrarAssinatura(assinatura);
+
+  return {
+    empregados: empregados.length,
+    provisoes_13: linhas13.length,
+    provisoes_ferias: linhasFer.length,
+    programacao_ferias: linhasProg.length,
+    movimentos: totalMov,
+    movimentos_vinculados: vinculados,
+    competencia,
+    meses_movimentos: regravar,
+    segundos: Math.round((Date.now() - t0) / 100) / 10,
+    avisos,
+  };
+}
+
+/** Vincula movimentos ao cadastro: por empresa + código quando há cod_emp; senão por código + nome (preferindo ativo). */
+export async function revincularMovimentos(): Promise<number> {
+  await exec(
+    `update movimentos m join empregados e on e.cod_emp = m.cod_emp and e.cod_epr = m.cod_epr
+     set m.empregado_id = e.id, m.departamento = e.departamento, m.empresa = coalesce(e.empresa, m.empresa)
+     where m.cod_emp is not null`,
+  );
+  await exec(
+    `update movimentos m
+     set m.empregado_id = (select e.id from empregados e where e.cod_epr = m.cod_epr
+                            and upper(trim(e.nome)) = upper(trim(m.nome_empregado))
+                          order by (e.data_demissao is null) desc, e.cod_emp limit 1)
+     where m.cod_emp is null`,
+  );
+  await exec(
+    `update movimentos m join empregados e on e.id = m.empregado_id
+     set m.departamento = e.departamento, m.empresa = coalesce(e.empresa, m.empresa)
+     where m.cod_emp is null`,
+  );
+  const [r] = await q("select count(*) as n from movimentos where empregado_id is not null");
+  return Number(r?.["n"] ?? 0);
+}
+
+async function registrarAssinatura(assinatura: string) {
+  await exec(
+    `insert into sync_estado (id, assinatura, alterado_em, verificado_em)
+     values (1, ?, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+     on duplicate key update
+       alterado_em = case when assinatura <=> values(assinatura) then alterado_em else UTC_TIMESTAMP(3) end,
+       assinatura = values(assinatura),
+       verificado_em = UTC_TIMESTAMP(3)`,
+    [assinatura],
+  );
+}
+
+export async function statusSincronizacao() {
+  const [ult] = await q(
+    "select arquivo, created_at, linhas from importacoes where tipo = 'dominio' and status in ('ok', 'aviso') order by created_at desc limit 1",
+  );
+  const [est] = await q("select assinatura, alterado_em from sync_estado where id = 1");
+  const [mov] = await q("select max(competencia) as ultimo from movimentos");
+  const atual = await assinaturaOrigem().catch(() => null);
+  const origem = /\(([^)]+)\)/.exec(String(ult?.["arquivo"] ?? ""))?.[1] ?? null;
+  return {
+    ultimaSincronizacao: iso(ult?.["created_at"]),
+    origemSincronizacao: origem,
+    ultimaAlteracaoOrigem: iso(est?.["alterado_em"]),
+    alteracoesPendentes: !!est && atual !== null && est["assinatura"] !== atual,
+    ultimoMesMovimentos: (mov?.["ultimo"] as string | undefined) ?? null,
+  };
+}
+
+function mapEmpregado(r: Row): Row | null {
+  const cod_emp = Number(r["cod_empresa"]);
+  const cod_epr = Number(r["cod_empregado"]);
+  const nome = String(r["nome_colaborador"] ?? "").trim();
+  if (!Number.isFinite(cod_emp) || !Number.isFinite(cod_epr) || !nome) return null;
+  const codServico = txt(r["cod_servico"]);
+  const descServico = txt(r["descricao_servico"]);
+  return {
+    cod_emp,
+    cod_epr,
+    nome,
+    admissao: txt(r["admissao"]),
+    salario: num(r["salario"]) || null,
+    categoria: txt(r["categoria"]),
+    cargo: txt(r["descricao"]),
+    cbo: txt(r["cbo"]),
+    funcao: txt(r["descricao_funcao"]),
+    empresa: descServico ? (codServico ? `${codServico} - ${descServico}` : descServico) : null,
+    departamento: txt(r["descricao_dpto"]),
+    sindicato: txt(r["sindicato"]),
+    cpf: txt(r["cpf"]),
+    pis: txt(r["pis"]),
+    rg: txt(r["rg"]),
+    data_nascimento: txt(r["data_nascimento"]),
+    endereco: txt(r["endereco"]),
+    numero: txt(r["numero"]),
+    bairro: txt(r["bairro"]),
+    cep: txt(r["cep"]),
+    cidade: txt(r["cidade"]),
+    uf: txt(r["uf_endereco"]),
+    telefone: txt(r["telefone"]),
+    celular: txt(r["celular"]),
+    email: txt(r["email"]),
+    sexo: txt(r["sexo"]),
+    estado_civil: txt(r["estado_civil"]),
+    raca_cor: txt(r["raca_cor"]),
+    grau_instrucao: txt(r["grau_instrucao"]),
+    situacao: txt(r["situacao"]),
+    data_demissao: txt(r["data_demissao"]),
+    motivo_demissao: txt(r["motivo_demissao"]),
+    tipo_empregado: txt(r["tipo_empregado"]),
+    updated_at: new Date().toISOString(),
+  };
+}

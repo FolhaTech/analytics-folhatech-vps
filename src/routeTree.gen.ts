@@ -21,7 +21,7 @@ import { Route as RhRouteImport } from './routes/rh'
 import { Route as SimuladorRouteImport } from './routes/simulador'
 import { Route as TaticoRouteImport } from './routes/tatico'
 import { Route as UsuariosRouteImport } from './routes/usuarios'
-import { Route as ApiPublicSyncAzureRouteImport } from './routes/api/public/sync-azure'
+import { Route as ApiPublicSyncRouteImport } from './routes/api/public/sync'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -83,9 +83,9 @@ const UsuariosRoute = UsuariosRouteImport.update({
   path: '/usuarios',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicSyncAzureRoute = ApiPublicSyncAzureRouteImport.update({
-  id: '/api/public/sync-azure',
-  path: '/api/public/sync-azure',
+const ApiPublicSyncRoute = ApiPublicSyncRouteImport.update({
+  id: '/api/public/sync',
+  path: '/api/public/sync',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -102,7 +102,7 @@ export interface FileRoutesByFullPath {
   '/simulador': typeof SimuladorRoute
   '/tatico': typeof TaticoRoute
   '/usuarios': typeof UsuariosRoute
-  '/api/public/sync-azure': typeof ApiPublicSyncAzureRoute
+  '/api/public/sync': typeof ApiPublicSyncRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -117,7 +117,7 @@ export interface FileRoutesByTo {
   '/simulador': typeof SimuladorRoute
   '/tatico': typeof TaticoRoute
   '/usuarios': typeof UsuariosRoute
-  '/api/public/sync-azure': typeof ApiPublicSyncAzureRoute
+  '/api/public/sync': typeof ApiPublicSyncRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -133,7 +133,7 @@ export interface FileRoutesById {
   '/simulador': typeof SimuladorRoute
   '/tatico': typeof TaticoRoute
   '/usuarios': typeof UsuariosRoute
-  '/api/public/sync-azure': typeof ApiPublicSyncAzureRoute
+  '/api/public/sync': typeof ApiPublicSyncRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -150,7 +150,7 @@ export interface FileRouteTypes {
     | '/simulador'
     | '/tatico'
     | '/usuarios'
-    | '/api/public/sync-azure'
+    | '/api/public/sync'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -165,7 +165,7 @@ export interface FileRouteTypes {
     | '/simulador'
     | '/tatico'
     | '/usuarios'
-    | '/api/public/sync-azure'
+    | '/api/public/sync'
   id:
     | '__root__'
     | '/'
@@ -180,7 +180,7 @@ export interface FileRouteTypes {
     | '/simulador'
     | '/tatico'
     | '/usuarios'
-    | '/api/public/sync-azure'
+    | '/api/public/sync'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -196,7 +196,7 @@ export interface RootRouteChildren {
   SimuladorRoute: typeof SimuladorRoute
   TaticoRoute: typeof TaticoRoute
   UsuariosRoute: typeof UsuariosRoute
-  ApiPublicSyncAzureRoute: typeof ApiPublicSyncAzureRoute
+  ApiPublicSyncRoute: typeof ApiPublicSyncRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -285,11 +285,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsuariosRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/sync-azure': {
-      id: '/api/public/sync-azure'
-      path: '/api/public/sync-azure'
-      fullPath: '/api/public/sync-azure'
-      preLoaderRoute: typeof ApiPublicSyncAzureRouteImport
+    '/api/public/sync': {
+      id: '/api/public/sync'
+      path: '/api/public/sync'
+      fullPath: '/api/public/sync'
+      preLoaderRoute: typeof ApiPublicSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -308,7 +308,7 @@ const rootRouteChildren: RootRouteChildren = {
   SimuladorRoute: SimuladorRoute,
   TaticoRoute: TaticoRoute,
   UsuariosRoute: UsuariosRoute,
-  ApiPublicSyncAzureRoute: ApiPublicSyncAzureRoute,
+  ApiPublicSyncRoute: ApiPublicSyncRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -23,7 +23,7 @@ export const obterEu = createServerFn({ method: "GET" }).handler(async (): Promi
 export const entrar = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ email: z.string().trim().email().max(255), senha: z.string().min(1).max(200) }).parse(d))
   .handler(async ({ data }) => {
-    const { getSql } = await import("@/lib/db.server");
+    const { exec, q } = await import("@/lib/db.server");
     const { checarBloqueioLogin, conferirSenha, criarSessao, limparFalhasLogin, registrarFalhaLogin } = await import(
       "@/lib/session.server"
     );
@@ -32,7 +32,7 @@ export const entrar = createServerFn({ method: "POST" })
     const ip = getRequestIP({ xForwardedFor: true });
     const chaves = [`email:${email}`, ...(ip ? [`ip:${ip}`] : [])];
     await checarBloqueioLogin(chaves);
-    const [u] = await getSql()`select id, senha_hash, session_version from painel.users where lower(email) = ${email}`;
+    const [u] = await q("select id, senha_hash, session_version from users where lower(email) = ?", [email]);
     const ok = conferirSenha(data.senha, u?.["senha_hash"] as string | undefined);
     if (!u || !ok) {
       await registrarFalhaLogin(chaves);
@@ -55,18 +55,20 @@ export const alterarMinhaSenha = createServerFn({ method: "POST" })
   .middleware([requireAuth])
   .inputValidator((d) => z.object({ atual: z.string().min(1).max(200), nova: z.string().min(8).max(72) }).parse(d))
   .handler(async ({ data, context }) => {
-    const { getSql } = await import("@/lib/db.server");
+    const { exec, q } = await import("@/lib/db.server");
     const { conferirSenha, criarSessao, hashSenha } = await import("@/lib/session.server");
-    const sql = getSql();
-    const [u] = await sql`select senha_hash from painel.users where id = ${context.auth.userId}`;
+    const [u] = await q("select senha_hash from users where id = ?", [context.auth.userId]);
     if (!conferirSenha(data.atual, u?.["senha_hash"] as string | undefined)) {
       await new Promise((r) => setTimeout(r, 600));
       throw new Error("Senha atual incorreta");
     }
     if (data.atual === data.nova) throw new Error("A nova senha deve ser diferente da atual");
     // Invalida as outras sessões e mantém esta ativa com a nova versão.
-    const [novo] = await sql`update painel.users set senha_hash = ${hashSenha(data.nova)},
-      session_version = session_version + 1 where id = ${context.auth.userId} returning session_version`;
+    await exec("update users set senha_hash = ?, session_version = session_version + 1 where id = ?", [
+      hashSenha(data.nova),
+      context.auth.userId,
+    ]);
+    const [novo] = await q("select session_version from users where id = ?", [context.auth.userId]);
     criarSessao(context.auth.userId, novo?.["session_version"] as number);
     return { ok: true };
   });

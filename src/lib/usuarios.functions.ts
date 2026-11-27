@@ -5,32 +5,37 @@ import { companyAccessSchema } from "@/lib/company-access";
 
 const ROLES = ["diretoria", "gestor", "rh", "financeiro", "admin"] as const;
 
+function codigos(v: unknown): number[] {
+  const l = typeof v === "string" ? (JSON.parse(v) as unknown) : v;
+  return Array.isArray(l) ? l.map(Number).filter(Number.isFinite) : [];
+}
+
 async function empresasExistem(codes: number[]) {
-  const { getSql } = await import("@/lib/db.server");
-  const sql = getSql();
-  const rows = await sql`select distinct cod_emp from painel.empregados where cod_emp in ${sql(codes)}`;
+  const { q } = await import("@/lib/db.server");
+  if (!codes.length) return;
+  const rows = await q("select distinct cod_emp from empregados where cod_emp in (?)", [codes]);
   if (rows.length !== new Set(codes).size) throw new Error("Empresa não encontrada");
 }
 
 export const listarEmpresas = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
   .handler(async () => {
-    const { getSql } = await import("@/lib/db.server");
-    const rows = await getSql()`select e.cod_emp as code,
-        (array_agg(regexp_replace(coalesce(e.empresa,'Não informado'), '^\d+\s*-\s*', '') order by e.cod_epr))[1] as name
-      from painel.empregados e group by e.cod_emp order by e.cod_emp`;
+    const { q } = await import("@/lib/db.server");
+    const rows = await q(`select c.cod_emp as code,
+        regexp_replace(coalesce((select e2.empresa from empregados e2 where e2.cod_emp = c.cod_emp
+                                 order by e2.cod_epr limit 1), 'Não informado'), '^[0-9]+[[:space:]]*-[[:space:]]*', '') as name
+      from (select distinct cod_emp from empregados) c order by c.cod_emp`);
     return rows as unknown as { code: number; name: string }[];
   });
 
 export const listarUsuarios = createServerFn({ method: "GET" })
   .middleware([requireAdmin])
   .handler(async () => {
-    const { getSql } = await import("@/lib/db.server");
-    const sql = getSql();
+    const { iso, q } = await import("@/lib/db.server");
     const [users, roles, acc] = await Promise.all([
-      sql`select id, nome, email, departamento, created_at from painel.users order by nome`,
-      sql`select user_id, role from painel.user_roles`,
-      sql`select user_id, all_companies, company_codes from painel.user_company_access`,
+      q("select id, nome, email, departamento, created_at from users order by nome"),
+      q("select user_id, role from user_roles"),
+      q("select user_id, all_companies, company_codes from user_company_access"),
     ]);
     return users.map((p) => {
       const a = acc.find((x) => x["user_id"] === p["id"]);
@@ -39,8 +44,8 @@ export const listarUsuarios = createServerFn({ method: "GET" })
         nome: p["nome"] as string | null,
         email: p["email"] as string,
         departamento: p["departamento"] as string | null,
-        created_at: p["created_at"] as string,
-        access: a ? { all_companies: a["all_companies"] as boolean, company_codes: a["company_codes"] as number[] } : undefined,
+        created_at: iso(p["created_at"]) as string,
+        access: a ? { all_companies: !!a["all_companies"], company_codes: codigos(a["company_codes"]) } : undefined,
         roles: roles.filter((r) => r["user_id"] === p["id"]).map((r) => r["role"] as (typeof ROLES)[number]),
       };
     });
@@ -61,33 +66,43 @@ export const criarUsuario = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const { getSql } = await import("@/lib/db.server");
+    const { exec, q, transacao } = await import("@/lib/db.server");
     const { hashSenha } = await import("@/lib/session.server");
-    const sql = getSql();
+    const { randomUUID } = await import("node:crypto");
     if (!data.companyAccess.allCompanies) await empresasExistem(data.companyAccess.companyCodes);
-    const [dup] = await sql`select 1 from painel.users where lower(email) = ${data.email.toLowerCase()}`;
+    const [dup] = await q("select 1 from users where lower(email) = ?", [data.email.toLowerCase()]);
     if (dup) throw new Error("Já existe um usuário com este e-mail");
     const codes = data.companyAccess.allCompanies ? [] : data.companyAccess.companyCodes;
-    const id = await sql.begin(async (tx) => {
-      const [u] = await tx`insert into painel.users (email, nome, departamento, senha_hash)
-        values (${data.email.toLowerCase()}, ${data.nome}, ${data.departamento || null}, ${hashSenha(data.senha)}) returning id`;
-      const uid = u!["id"] as string;
-      await tx`insert into painel.user_company_access (user_id, all_companies, company_codes)
-        values (${uid}, ${data.companyAccess.allCompanies}, ${tx.array(codes, 23)})`;
-      for (const role of data.roles) await tx`insert into painel.user_roles (user_id, role) values (${uid}, ${role})`;
-      return uid;
+    const uid = randomUUID();
+    await transacao(async (tx) => {
+      await exec(
+        "insert into users (id, email, nome, departamento, senha_hash) values (?, ?, ?, ?, ?)",
+        [uid, data.email.toLowerCase(), data.nome, data.departamento || null, hashSenha(data.senha)],
+        tx,
+      );
+      await exec(
+        "insert into user_company_access (user_id, all_companies, company_codes) values (?, ?, ?)",
+        [uid, data.companyAccess.allCompanies ? 1 : 0, JSON.stringify(codes)],
+        tx,
+      );
+      for (const role of data.roles) {
+        await exec("insert into user_roles (id, user_id, role) values (?, ?, ?)", [randomUUID(), uid, role], tx);
+      }
     });
-    return { id };
+    return { id: uid };
   });
 
 export const alterarSenhaUsuario = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((d) => z.object({ userId: z.string().uuid(), senha: z.string().min(6).max(72) }).parse(d))
   .handler(async ({ data }) => {
-    const { getSql } = await import("@/lib/db.server");
+    const { exec } = await import("@/lib/db.server");
     const { hashSenha } = await import("@/lib/session.server");
-    const r = await getSql()`update painel.users set senha_hash = ${hashSenha(data.senha)}, session_version = session_version + 1 where id = ${data.userId} returning id`;
-    if (!r.length) throw new Error("Usuário não encontrado");
+    const r = await exec("update users set senha_hash = ?, session_version = session_version + 1 where id = ?", [
+      hashSenha(data.senha),
+      data.userId,
+    ]);
+    if (!r.affectedRows) throw new Error("Usuário não encontrado");
     return { ok: true };
   });
 
@@ -95,16 +110,16 @@ export const alterarPapel = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((d) => z.object({ userId: z.string().uuid(), role: z.enum(ROLES), conceder: z.boolean() }).parse(d))
   .handler(async ({ data }) => {
-    const { getSql } = await import("@/lib/db.server");
-    const sql = getSql();
+    const { exec, q } = await import("@/lib/db.server");
+    const { randomUUID } = await import("node:crypto");
     if (data.conceder) {
-      await sql`insert into painel.user_roles (user_id, role) values (${data.userId}, ${data.role}) on conflict do nothing`;
+      await exec("insert ignore into user_roles (id, user_id, role) values (?, ?, ?)", [randomUUID(), data.userId, data.role]);
     } else {
       if (data.role === "admin") {
-        const [n] = await sql`select count(*)::int as n from painel.user_roles where role = 'admin' and user_id <> ${data.userId}`;
-        if (!n || (n["n"] as number) === 0) throw new Error("Não é possível remover o último administrador");
+        const [n] = await q("select count(*) as n from user_roles where role = 'admin' and user_id <> ?", [data.userId]);
+        if (!n || Number(n["n"]) === 0) throw new Error("Não é possível remover o último administrador");
       }
-      await sql`delete from painel.user_roles where user_id = ${data.userId} and role = ${data.role}`;
+      await exec("delete from user_roles where user_id = ? and role = ?", [data.userId, data.role]);
     }
     return { ok: true };
   });
@@ -113,15 +128,16 @@ export const definirAcessoEmpresas = createServerFn({ method: "POST" })
   .middleware([requireAdmin])
   .inputValidator((d) => z.object({ userId: z.string().uuid(), access: companyAccessSchema }).parse(d))
   .handler(async ({ data }) => {
-    const { getSql } = await import("@/lib/db.server");
-    const sql = getSql();
-    const [u] = await sql`select 1 from painel.users where id = ${data.userId}`;
+    const { exec, q } = await import("@/lib/db.server");
+    const [u] = await q("select 1 from users where id = ?", [data.userId]);
     if (!u) throw new Error("Usuário não encontrado");
     if (!data.access.allCompanies) await empresasExistem(data.access.companyCodes);
     const codes = data.access.allCompanies ? [] : data.access.companyCodes;
-    await sql`insert into painel.user_company_access (user_id, all_companies, company_codes)
-      values (${data.userId}, ${data.access.allCompanies}, ${sql.array(codes, 23)})
-      on conflict (user_id) do update set all_companies = excluded.all_companies,
-        company_codes = excluded.company_codes, updated_at = now()`;
+    await exec(
+      `insert into user_company_access (user_id, all_companies, company_codes) values (?, ?, ?)
+       on duplicate key update all_companies = values(all_companies), company_codes = values(company_codes),
+         updated_at = UTC_TIMESTAMP(3)`,
+      [data.userId, data.access.allCompanies ? 1 : 0, JSON.stringify(codes)],
+    );
     return { ok: true };
   });

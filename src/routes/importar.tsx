@@ -69,7 +69,7 @@ function Importar() {
       const r = await sincronizarAzureAgora();
       setUltimaSync(r);
       qc.invalidateQueries();
-      toast.success("Dados da Azure sincronizados.");
+      toast.success("Dados do Domínio (VPS) sincronizados.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao sincronizar");
     } finally {
@@ -164,8 +164,8 @@ function Importar() {
       ) : (
         <div className="space-y-6">
           <Panel
-            title="Banco de dados Azure"
-            description="Empregados, provisões de 13º e férias e programação de férias vêm do banco na Azure, sincronizados automaticamente. Movimentos continuam por planilha."
+            title="Banco de dados da VPS (Domínio)"
+            description="Empregados, provisões de 13º e férias e programação de férias vêm do banco do Domínio na VPS, sincronizados automaticamente. Movimentos continuam por planilha."
             actions={
               <Button onClick={sincronizar} disabled={sincronizando}>
                 {sincronizando ? (
@@ -216,7 +216,7 @@ function Importar() {
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Clique em sincronizar para trazer os dados atuais da Azure.
+                Clique em sincronizar para trazer os dados atuais do Domínio na VPS.
               </p>
             )}
           </Panel>
