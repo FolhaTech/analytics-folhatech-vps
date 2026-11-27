@@ -36,6 +36,39 @@ export function getPool(): mysql.Pool {
   return pool;
 }
 
+let poolOrigem: mysql.Pool | null = null;
+
+/** Conexão somente leitura ao banco "bethadba" (réplica do Domínio).
+ * Usa ORIGEM_MYSQL_USER/ORIGEM_MYSQL_PASSWORD (ex.: bethadba_leitura); sem elas, cai no usuário principal. */
+export function getPoolOrigem(): mysql.Pool {
+  const e = process.env;
+  if (!e["ORIGEM_MYSQL_USER"] || !e["ORIGEM_MYSQL_PASSWORD"]) return getPool();
+  if (poolOrigem) return poolOrigem;
+  poolOrigem = mysql.createPool({
+    host: e["MYSQL_HOST"],
+    port: Number(e["MYSQL_PORT"] || 3306),
+    database: "bethadba",
+    user: e["ORIGEM_MYSQL_USER"],
+    password: e["ORIGEM_MYSQL_PASSWORD"],
+    ssl: { rejectUnauthorized: false },
+    charset: "utf8mb4",
+    connectionLimit: 3,
+    connectTimeout: 20000,
+    waitForConnections: true,
+    dateStrings: true,
+    decimalNumbers: true,
+    supportBigNumbers: true,
+    bigNumberStrings: false,
+    timezone: "Z",
+  });
+  return poolOrigem;
+}
+
+/** SELECT no banco de origem (Domínio). */
+export async function qo(sql: string, params: unknown[] = []): Promise<Row[]> {
+  return q(sql, params, getPoolOrigem());
+}
+
 /** SELECT: devolve as linhas. Use "?" para parâmetros (listas viram "a, b, c"). */
 export async function q(sql: string, params: unknown[] = [], conn: Conn = getPool()): Promise<Row[]> {
   const [rows] = await conn.query(sql, params);

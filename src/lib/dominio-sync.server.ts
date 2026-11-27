@@ -1,7 +1,7 @@
 // Sincronização: banco "bethadba" (réplica do Domínio no MySQL da VPS) -> tabelas do painel (banco "folhatech").
 // Somente servidor. As consultas ficam em sql/*.sql (somente SELECT) e são lidas com o mesmo usuário do MySQL.
 import { classificarFamilia } from "@/lib/payroll-parser";
-import { exec, getPool, iso, q, transacao, type Row } from "@/lib/db.server";
+import { exec, getPool, getPoolOrigem, iso, q, qo, transacao, type Row } from "@/lib/db.server";
 import { gravar } from "@/lib/tabelas.server";
 import empregadosSql from "../../sql/empregados.sql?raw";
 import movimentosSql from "../../sql/movimentos.sql?raw";
@@ -52,7 +52,7 @@ function montar(sql: string, parametros: Record<string, string> = {}): string {
 const TABELAS_ORIGEM = ["foempregados", "fomovtoserv", "foprovisoes", "foprovisoes_valores", "foferias_aquisitivos", "foferias_programacao"];
 
 export async function assinaturaOrigem(): Promise<string> {
-  const c = await getPool().getConnection();
+  const c = await getPoolOrigem().getConnection();
   try {
     await c.query("set session information_schema_stats_expiry = 0");
     const rows = await q(
@@ -100,17 +100,17 @@ async function executar(origem: string): Promise<SyncResultado> {
   let competencia: string;
   if (fixa && /^\d{4}-\d{2}$/.test(fixa)) competencia = `${fixa}-01`;
   else {
-    const [r] = await q("select max(competencia) as c from bethadba.foprovisoes where tipo = 1");
+    const [r] = await qo("select max(competencia) as c from bethadba.foprovisoes where tipo = 1");
     const cmp = txt(r?.["c"]);
     if (!cmp) throw new Error("Não encontrei competência de provisão no banco do Domínio.");
     competencia = cmp.slice(0, 8) + "01";
   }
 
   const [emp, p13, pfer, prog] = await Promise.all([
-    q(montar(empregadosSql)),
-    q(montar(prov13Sql, { COMPETENCIA: competencia })),
-    q(montar(provFeriasSql, { COMPETENCIA: competencia })),
-    q(montar(programacaoSql)),
+    qo(montar(empregadosSql)),
+    qo(montar(prov13Sql, { COMPETENCIA: competencia })),
+    qo(montar(provFeriasSql, { COMPETENCIA: competencia })),
+    qo(montar(programacaoSql)),
   ]);
 
   const unicos = new Map<string, Row>();
@@ -210,7 +210,7 @@ async function executar(origem: string): Promise<SyncResultado> {
   for (const mes of regravar) {
     const [ano, m] = [Number(mes.slice(0, 4)), Number(mes.slice(5, 7))];
     const fim = mesStr(ano, m); // mês seguinte (m já é 1-based)
-    const mov = await q(montar(movimentosSql, { MOV_INICIO: mes, MOV_FIM: fim }));
+    const mov = await qo(montar(movimentosSql, { MOV_INICIO: mes, MOV_FIM: fim }));
     const linhas = mov
       .filter((r) => txt(r["nome_colaborador"]) && txt(r["rubrica"]))
       .map((r) => {
