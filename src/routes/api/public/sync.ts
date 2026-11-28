@@ -19,7 +19,8 @@ async function tratar(request: Request): Promise<Response> {
     const { sincronizarDominio } = await import("@/lib/dominio-sync.server");
     return Response.json(await sincronizarDominio("agendada"));
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : "erro" }, { status: 500 });
+    const msg = e instanceof Error ? e.message : "erro";
+    return Response.json({ error: msg }, { status: msg.startsWith("Há uma carga") ? 423 : 500 });
   }
 }
 

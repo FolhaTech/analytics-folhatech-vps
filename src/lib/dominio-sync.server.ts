@@ -71,6 +71,14 @@ const LOCK = "folhatech_sync";
 
 /** Executa a sincronização com trava (uma por vez) e registra falhas em importacoes. */
 export async function sincronizarDominio(origem: string): Promise<SyncResultado> {
+  // Carga da VPS em andamento: os dados de origem estão incompletos, então não sincroniza.
+  // A flag vale por até 12 h (se a carga morrer sem desligar, o painel não fica bloqueado para sempre).
+  const [carga] = await q(
+    "select em_andamento, timestampdiff(minute, iniciado_em, utc_timestamp()) as min from controle_carga where id = 1",
+  ).catch(() => [] as Row[]);
+  if (carga && Number(carga["em_andamento"]) === 1 && Number(carga["min"] ?? 0) < 720) {
+    throw new Error("Há uma carga de dados do Domínio em andamento na VPS. A sincronização foi adiada; tente novamente quando ela terminar.");
+  }
   const c = await getPool().getConnection(); // a trava é da sessão: precisa da mesma conexão até o fim
   try {
     const [t] = await q("select get_lock(?, 0) as ok", [LOCK], c);
