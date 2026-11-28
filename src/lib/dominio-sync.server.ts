@@ -117,7 +117,7 @@ async function executar(origem: string): Promise<SyncResultado> {
   const unicos = new Map<string, Row>();
   for (const r of emp) {
     const m = mapEmpregado(r);
-    if (m) unicos.set(`${m.cod_emp}|${m.cod_epr}`, m);
+    if (m) unicos.set(`${m["cod_emp"]}|${m["cod_epr"]}`, m);
   }
   const empregados = [...unicos.values()];
   if (!empregados.length) throw new Error("O banco do Domínio não trouxe empregados; sincronização interrompida.");

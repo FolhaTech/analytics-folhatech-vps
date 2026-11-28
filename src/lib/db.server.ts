@@ -45,11 +45,11 @@ export function getPoolOrigem(): mysql.Pool {
   if (!e["ORIGEM_MYSQL_USER"] || !e["ORIGEM_MYSQL_PASSWORD"]) return getPool();
   if (poolOrigem) return poolOrigem;
   poolOrigem = mysql.createPool({
-    host: e["MYSQL_HOST"],
+    host: e["MYSQL_HOST"] as string,
     port: Number(e["MYSQL_PORT"] || 3306),
     database: "bethadba",
-    user: e["ORIGEM_MYSQL_USER"],
-    password: e["ORIGEM_MYSQL_PASSWORD"],
+    user: e["ORIGEM_MYSQL_USER"] as string,
+    password: e["ORIGEM_MYSQL_PASSWORD"] as string,
     ssl: { rejectUnauthorized: false },
     charset: "utf8mb4",
     connectionLimit: 3,
