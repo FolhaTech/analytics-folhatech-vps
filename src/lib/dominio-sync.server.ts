@@ -11,6 +11,7 @@ import prov13Sql from "../../sql/provisao_decimo_terc_salario.sql?raw";
 
 export type SyncResultado = {
   empregados: number;
+  empregados_removidos: number;
   provisoes_13: number;
   provisoes_ferias: number;
   programacao_ferias: number;
@@ -123,6 +124,22 @@ async function executar(origem: string): Promise<SyncResultado> {
   await transacao(async (tx) => {
     await gravar("empregados", empregados, tx);
   });
+
+  // Remove do painel quem não vem mais da origem (os movimentos ligados ficam sem vínculo e são revinculados abaixo).
+  // Trava de segurança: se for mais de 10% do cadastro, não apaga e avisa.
+  const noPainel = await q("select id, cod_emp, cod_epr from empregados");
+  const obsoletos = noPainel.filter((r) => !unicos.has(`${r["cod_emp"]}|${r["cod_epr"]}`)).map((r) => r["id"] as string);
+  let removidos = 0;
+  if (obsoletos.length) {
+    if (obsoletos.length > noPainel.length * 0.1) {
+      avisos.push(`${obsoletos.length} empregados do painel não estão na origem (mais de 10%); nada foi removido.`);
+    } else {
+      for (let i = 0; i < obsoletos.length; i += 500) {
+        await exec("delete from empregados where id in (?)", [obsoletos.slice(i, i + 500)]);
+      }
+      removidos = obsoletos.length;
+    }
+  }
 
   const linhas13 = p13
     .filter((r) => txt(r["nome"]))
@@ -258,6 +275,7 @@ async function executar(origem: string): Promise<SyncResultado> {
 
   return {
     empregados: empregados.length,
+    empregados_removidos: removidos,
     provisoes_13: linhas13.length,
     provisoes_ferias: linhasFer.length,
     programacao_ferias: linhasProg.length,
