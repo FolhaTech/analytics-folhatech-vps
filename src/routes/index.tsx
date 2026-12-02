@@ -306,24 +306,24 @@ function Estrategico() {
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi
-              label="Custo total de pessoal"
-              value={brl(r.custoTotal)}
-              hint="Proventos + encargos patronais"
+              label="Proventos"
+              value={brl(r.proventos)}
+              hint={`Custo total (proventos + encargos): ${brl(r.custoTotal)}`}
               tone="positive"
               icon={<Coins className="size-4" />}
+            />
+            <Kpi
+              label="Encargos patronais"
+              value={brl(r.encargos)}
+              hint={`${pct(r.proventos ? r.encargos / r.proventos : 0)} sobre proventos`}
+              tone="warning"
+              icon={<TrendingUp className="size-4" />}
             />
             <Kpi
               label="Líquido a pagar"
               value={brl(r.liquido)}
               hint={`Descontos: ${brl(r.descontos)}`}
               icon={<TrendingDown className="size-4" />}
-            />
-            <Kpi
-              label="Encargos"
-              value={brl(r.encargos)}
-              hint={`${pct(r.proventos ? r.encargos / r.proventos : 0)} sobre proventos`}
-              tone="warning"
-              icon={<TrendingUp className="size-4" />}
             />
             <Kpi
               label="Empregados na folha"
