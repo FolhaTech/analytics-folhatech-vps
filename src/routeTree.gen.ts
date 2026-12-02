@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertasRouteImport } from './routes/alertas'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ColaboradorRouteImport } from './routes/colaborador'
+import { Route as ConferenciaRouteImport } from './routes/conferencia'
 import { Route as ContabilRouteImport } from './routes/contabil'
 import { Route as FiscalRouteImport } from './routes/fiscal'
 import { Route as ImportarRouteImport } from './routes/importar'
@@ -41,6 +42,11 @@ const AuthRoute = AuthRouteImport.update({
 const ColaboradorRoute = ColaboradorRouteImport.update({
   id: '/colaborador',
   path: '/colaborador',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConferenciaRoute = ConferenciaRouteImport.update({
+  id: '/conferencia',
+  path: '/conferencia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContabilRoute = ContabilRouteImport.update({
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/alertas': typeof AlertasRoute
   '/auth': typeof AuthRoute
   '/colaborador': typeof ColaboradorRoute
+  '/conferencia': typeof ConferenciaRoute
   '/contabil': typeof ContabilRoute
   '/fiscal': typeof FiscalRoute
   '/importar': typeof ImportarRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/alertas': typeof AlertasRoute
   '/auth': typeof AuthRoute
   '/colaborador': typeof ColaboradorRoute
+  '/conferencia': typeof ConferenciaRoute
   '/contabil': typeof ContabilRoute
   '/fiscal': typeof FiscalRoute
   '/importar': typeof ImportarRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/alertas': typeof AlertasRoute
   '/auth': typeof AuthRoute
   '/colaborador': typeof ColaboradorRoute
+  '/conferencia': typeof ConferenciaRoute
   '/contabil': typeof ContabilRoute
   '/fiscal': typeof FiscalRoute
   '/importar': typeof ImportarRoute
@@ -142,6 +151,7 @@ export interface FileRouteTypes {
     | '/alertas'
     | '/auth'
     | '/colaborador'
+    | '/conferencia'
     | '/contabil'
     | '/fiscal'
     | '/importar'
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/alertas'
     | '/auth'
     | '/colaborador'
+    | '/conferencia'
     | '/contabil'
     | '/fiscal'
     | '/importar'
@@ -172,6 +183,7 @@ export interface FileRouteTypes {
     | '/alertas'
     | '/auth'
     | '/colaborador'
+    | '/conferencia'
     | '/contabil'
     | '/fiscal'
     | '/importar'
@@ -188,6 +200,7 @@ export interface RootRouteChildren {
   AlertasRoute: typeof AlertasRoute
   AuthRoute: typeof AuthRoute
   ColaboradorRoute: typeof ColaboradorRoute
+  ConferenciaRoute: typeof ConferenciaRoute
   ContabilRoute: typeof ContabilRoute
   FiscalRoute: typeof FiscalRoute
   ImportarRoute: typeof ImportarRoute
@@ -227,6 +240,13 @@ declare module '@tanstack/react-router' {
       path: '/colaborador'
       fullPath: '/colaborador'
       preLoaderRoute: typeof ColaboradorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/conferencia': {
+      id: '/conferencia'
+      path: '/conferencia'
+      fullPath: '/conferencia'
+      preLoaderRoute: typeof ConferenciaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contabil': {
@@ -300,6 +320,7 @@ const rootRouteChildren: RootRouteChildren = {
   AlertasRoute: AlertasRoute,
   AuthRoute: AuthRoute,
   ColaboradorRoute: ColaboradorRoute,
+  ConferenciaRoute: ConferenciaRoute,
   ContabilRoute: ContabilRoute,
   FiscalRoute: FiscalRoute,
   ImportarRoute: ImportarRoute,

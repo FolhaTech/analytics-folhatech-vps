@@ -27,6 +27,7 @@ const NAV: { to: string; label: string; icon: typeof BarChart3; adminOnly?: bool
   { to: "/", label: "Estratégico", icon: BarChart3 },
   { to: "/tatico", label: "Tático", icon: LayoutGrid },
   { to: "/operacional", label: "Operacional", icon: Users },
+  { to: "/conferencia", label: "Conferência", icon: Receipt },
   { to: "/alertas", label: "Alertas", icon: Bell },
   { to: "/simulador", label: "Simulador", icon: Calculator },
   { to: "/importar", label: "Importar", icon: Upload, adminOnly: true },
