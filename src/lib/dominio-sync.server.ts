@@ -239,7 +239,8 @@ async function executar(origem: string): Promise<SyncResultado> {
     const linhas = mov
       .filter((r) => txt(r["nome_colaborador"]) && txt(r["rubrica"]))
       .map((r) => {
-        const tipo = String(r["tipo"] ?? "").trim().toUpperCase().slice(0, 1);
+        const tipoBruto = String(r["tipo"] ?? "").trim().toUpperCase();
+        const tipo = tipoBruto === "ID" ? "ID" : tipoBruto.slice(0, 1);
         return {
           competencia: txt(r["competencia"]),
           cod_emp: num(r["cod_empresa"]),

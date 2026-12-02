@@ -179,6 +179,7 @@ export type Resumo = {
   proventos: number;
   descontos: number;
   encargos: number;
+  informativaDedutora: number;
   liquido: number;
   custoTotal: number;
   horasExtrasValor: number;
@@ -191,13 +192,15 @@ export function resumir(movs: Movimento[]): Resumo {
   let proventos = 0,
     descontos = 0,
     encargos = 0,
+    informativaDedutora = 0,
     horasExtrasValor = 0,
     horasExtrasHoras = 0,
     beneficios = 0;
   const pessoas = new Set<string>();
   for (const m of movs) {
     pessoas.add(`${m.cod_epr}|${m.nome_empregado}`);
-    if (isEncargo(m)) encargos += m.valor_calculado;
+    if (m.tipo === "ID") informativaDedutora += m.valor_calculado;
+    else if (isEncargo(m)) encargos += m.valor_calculado;
     else if (m.tipo === "P") proventos += m.valor_calculado;
     else if (m.tipo === "D") descontos += m.valor_calculado;
     if (m.familia === "HORAS_EXTRAS" && m.tipo === "P") {
@@ -210,6 +213,7 @@ export function resumir(movs: Movimento[]): Resumo {
     proventos,
     descontos,
     encargos,
+    informativaDedutora,
     liquido: proventos - descontos,
     custoTotal: proventos + encargos,
     horasExtrasValor,

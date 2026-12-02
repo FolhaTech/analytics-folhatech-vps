@@ -21,7 +21,8 @@ SELECT
     m.tipo_proces                                    AS tipo_processo,
     m.i_eventos                                      AS codigo,
     ev.nome                                          AS rubrica,
-    LEFT(m.prov_desc, 1)                             AS tipo,
+    -- D que não compõe o líquido (ex.: dedução de dependente do IRRF) é "informativa dedutora" (ID), como no extrato do Domínio.
+    CASE WHEN m.prov_desc = 'D' AND ev.compoe_liquido = 0 THEN 'ID' ELSE LEFT(m.prov_desc, 1) END AS tipo,
     CASE ev.tipo_inf WHEN 'H' THEN 'Horas' WHEN 'D' THEN 'Dias' WHEN 'V' THEN 'Valor'
                      WHEN 'P' THEN 'Percentual' WHEN 'A' THEN 'Avos' END AS unidade,
     m.valor_cal                                      AS valor,
@@ -35,6 +36,7 @@ JOIN bethadba.geempre g
       ON g.codi_emp = m.codi_emp
 WHERE m.rateio = 0
   AND m.simulacao = 0
+  AND m.tipo_proces = 11             -- folha mensal, como o Extrato Mensal do Domínio (41 = adiantamento pago; 60/92 repetem lançamentos da folha)
   AND m.data >= '{{MOV_INICIO}}'     -- <== início do período
   AND m.data <  '{{MOV_FIM}}'     -- <== fim (exclusivo)
 ORDER BY m.codi_emp, m.i_empregados, m.data, m.tipo_proces, m.i_eventos;

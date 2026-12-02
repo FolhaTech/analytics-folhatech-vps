@@ -179,7 +179,7 @@ function Estrategico() {
   const porFamilia = useMemo(() => {
     const map = new Map<string, number>();
     for (const m of filtrados) {
-      if (m.tipo === "D" && !isEncargo(m)) continue;
+      if ((m.tipo === "D" || m.tipo === "ID") && !isEncargo(m)) continue;
       const k = isEncargo(m) ? "ENCARGO" : m.familia;
       map.set(k, (map.get(k) ?? 0) + m.valor_calculado);
     }
