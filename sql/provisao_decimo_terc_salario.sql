@@ -62,5 +62,6 @@ CROSS JOIN LATERAL (
 ) s
 WHERE p.competencia = '{{COMPETENCIA}}'   -- <== competência
   AND p.tipo = 2
+  AND v18.tipo_valor IS NOT NULL     -- só quem tem saldo atual: quem recebeu o 13º na rescisão do mês sai, como no relatório do Domínio
   AND s.valor + s.medias > 0         -- só quem tem saldo
 ORDER BY g.nome_emp, p.i_empregados;

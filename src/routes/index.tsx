@@ -204,7 +204,7 @@ function Estrategico() {
 
   const provisao13 = prov13Filtrado.reduce((s, p) => s + p.devido + p.inss + p.fgts, 0);
   const provisaoFerias = provFeriasFiltrado.reduce(
-    (s, p) => s + p.devido + p.um_terco + p.inss + p.fgts,
+    (s, p) => s + p.devido + p.inss + p.fgts,
     0,
   );
 

@@ -52,7 +52,7 @@ function Alertas() {
   );
   const feriasVencidasCusto = pFerias
     .filter((p) => p.vencimento && p.vencimento < hoje())
-    .reduce((s, p) => s + p.devido + p.um_terco + p.inss + p.fgts, 0);
+    .reduce((s, p) => s + p.devido + p.inss + p.fgts, 0);
 
   const heRisco = useMemo(() => {
     const map = new Map<string, { nome: string; he: number; prov: number }>();
