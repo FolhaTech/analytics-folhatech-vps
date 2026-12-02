@@ -149,6 +149,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     .filter((r) => txt(r["nome"]))
     .map((r) => ({
       competencia,
+      cod_emp: num(r["cod_emp"]),
       cod_epr: num(r["cod"]),
       nome: String(r["nome"]).trim(),
       admissao: txt(r["admissao"]),
@@ -167,6 +168,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     .filter((r) => txt(r["nome"]))
     .map((r) => ({
       competencia,
+      cod_emp: num(r["cod_emp"]),
       cod_epr: num(r["cod"]),
       nome: String(r["nome"]).trim(),
       vencimento: txt(r["vcto_ferias"]),

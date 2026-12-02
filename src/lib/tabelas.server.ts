@@ -15,11 +15,11 @@ export const COLUNAS = {
     "unidade", "valor_calculado", "valor_informado", "empresa", "importacao_id",
   ],
   provisoes_13: [
-    "competencia", "cod_epr", "nome", "admissao", "avos", "valor", "vantagens", "decimo_salario",
+    "competencia", "cod_emp", "cod_epr", "nome", "admissao", "avos", "valor", "vantagens", "decimo_salario",
     "devido", "do_mes", "inss", "fgts", "pis",
   ],
   provisoes_ferias: [
-    "competencia", "cod_epr", "nome", "vencimento", "dias_vencidos", "dias_proporcionais", "faltas",
+    "competencia", "cod_emp", "cod_epr", "nome", "vencimento", "dias_vencidos", "dias_proporcionais", "faltas",
     "ferias", "vantagens", "um_terco", "devido", "do_mes", "inss", "fgts", "pis",
   ],
   programacao_ferias: [
@@ -114,6 +114,12 @@ export async function lerPagina(tabela: Tabela, pagina: number, esc: Escopo, adm
     filtro = `((t.empregado_id is not null and exists (select 1 from empregados e
       where e.id = t.empregado_id and ${a}))
       or (t.empregado_id is null and ${pessoa("t.cod_epr", "t.nome_empregado")}))`;
+  } else if (tabela === "provisoes_13" || tabela === "provisoes_ferias") {
+    // Com a empresa na linha, o vínculo é exato; linhas antigas (sem cod_emp) seguem por código + nome.
+    const a = escopoSql("e", esc, params);
+    filtro = `((t.cod_emp is not null and exists (select 1 from empregados e
+      where e.cod_emp = t.cod_emp and e.cod_epr = t.cod_epr and ${a}))
+      or (t.cod_emp is null and ${pessoa("t.cod_epr", "t.nome")}))`;
   } else filtro = pessoa("t.cod_epr", "t.nome");
 
   return q(`select t.* from \`${tabela}\` t where ${filtro} order by t.${ORDEM[tabela]}, t.id limit 1000 offset ${off}`, params);

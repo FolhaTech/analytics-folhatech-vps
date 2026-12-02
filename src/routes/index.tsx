@@ -141,8 +141,11 @@ function Estrategico() {
     }
     return map;
   }, [emps]);
-  const empDaProvisao = (p: { cod_epr: number; nome: string }) =>
-    empByCodNome.get(`${p.cod_epr}|${p.nome.trim().toUpperCase()}`) ?? empByCod.get(p.cod_epr);
+  const empPorEmpresaCod = useMemo(() => new Map(emps.map((e) => [`${e.cod_emp}|${e.cod_epr}`, e])), [emps]);
+  const empDaProvisao = (p: { cod_emp?: number | null; cod_epr: number; nome: string }) =>
+    (p.cod_emp != null ? empPorEmpresaCod.get(`${p.cod_emp}|${p.cod_epr}`) : undefined) ??
+    empByCodNome.get(`${p.cod_epr}|${p.nome.trim().toUpperCase()}`) ??
+    empByCod.get(p.cod_epr);
   const empById = useMemo(() => new Map(emps.map((e) => [e.id, e])), [emps]);
 
   const empregadoPassa = (e?: Empregado | null) => {

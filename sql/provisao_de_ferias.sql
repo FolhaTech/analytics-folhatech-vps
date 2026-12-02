@@ -13,6 +13,7 @@
 --           repetido virou COALESCE(GREATEST(x, 0), 0) (equivalente, inclusive com qtde_dias NULL).
 
 SELECT
+    p.codi_emp                                       AS cod_emp,
     p.i_empregados                                   AS cod,
     e.nome                                           AS nome,
     g.nome_emp                                       AS empresa,

@@ -59,6 +59,7 @@ export type Empregado = {
 export type Provisao13 = {
   id: string;
   competencia: string;
+  cod_emp?: number | null;
   cod_epr: number;
   nome: string;
   avos: string | null;
@@ -70,6 +71,7 @@ export type Provisao13 = {
 export type ProvisaoFerias = {
   id: string;
   competencia: string;
+  cod_emp?: number | null;
   cod_epr: number;
   nome: string;
   vencimento: string | null;

@@ -15,6 +15,7 @@
 --           RIGHT('0' || TRIM(STR(avos, 2, 0)), 2) -> RIGHT(CONCAT('0', avos), 2) (avos NULL vira '0'; fora de -9..99 vira '**', como o STR do SQL Anywhere)
 
 SELECT
+    p.codi_emp                                       AS cod_emp,
     p.i_empregados                                   AS cod,
     e.nome                                           AS nome,
     g.nome_emp                                       AS empresa,
