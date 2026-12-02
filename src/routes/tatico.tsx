@@ -12,6 +12,7 @@ import {
 import { Download } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Panel } from "@/components/Kpi";
+import { FiltroMulti } from "@/components/FiltroMulti";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -54,7 +55,7 @@ export const Route = createFileRoute("/tatico")({
 const TODOS = "todos";
 
 type Filtros = {
-  empresa: string;
+  empresa: string[];
   departamento: string;
   centro: string;
   funcao: string;
@@ -63,7 +64,7 @@ type Filtros = {
 };
 
 const FILTROS_VAZIOS: Filtros = {
-  empresa: TODOS,
+  empresa: [],
   departamento: TODOS,
   centro: TODOS,
   funcao: TODOS,
@@ -130,7 +131,7 @@ function Tatico() {
   const cargos = useMemo(() => opcoes(emps, (e) => e.cargo), [emps]);
 
   const semFiltro = useMemo(
-    () => Object.values(f).every((v) => v === TODOS),
+    () => Object.values(f).every((v) => (Array.isArray(v) ? v.length === 0 : v === TODOS)),
     [f],
   );
 
@@ -138,7 +139,7 @@ function Tatico() {
     () =>
       emps.filter(
         (e) =>
-          (f.empresa === TODOS || (e.empresa ?? "") === f.empresa) &&
+          (f.empresa.length === 0 || f.empresa.includes(e.empresa ?? "")) &&
           (f.departamento === TODOS || (e.departamento ?? "") === f.departamento) &&
           (f.centro === TODOS || centroDe(e) === f.centro) &&
           (f.funcao === TODOS || (e.funcao ?? "") === f.funcao) &&
@@ -223,7 +224,7 @@ function Tatico() {
           }
         >
           <div className="flex flex-wrap gap-3">
-            <FiltroSelect
+            <FiltroMulti
               format={nomeEmpresa}
               label="Empresa"
               value={f.empresa}

@@ -16,6 +16,7 @@ import {
 import { Coins, RotateCcw, TrendingDown, TrendingUp, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Kpi, Panel } from "@/components/Kpi";
+import { FiltroMulti } from "@/components/FiltroMulti";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -118,7 +119,7 @@ function Estrategico() {
   const { data: pFerias = [] } = useProvisoesFerias();
   const [comp, setComp] = useState<string>("todas");
 
-  const [empresa, setEmpresa] = useState(TODOS);
+  const [empresa, setEmpresa] = useState<string[]>([]);
   const [depto, setDepto] = useState(TODOS);
   const [centro, setCentro] = useState(TODOS);
   const [funcao, setFuncao] = useState(TODOS);
@@ -145,7 +146,7 @@ function Estrategico() {
 
   const empregadoPassa = (e?: Empregado | null) => {
     if (!e) return false;
-    if (empresa !== TODOS && (e.empresa || "").trim() !== empresa) return false;
+    if (empresa.length && !empresa.includes((e.empresa || "").trim())) return false;
     if (depto !== TODOS && (e.departamento || "").trim() !== depto) return false;
     if (centro !== TODOS && (e.departamento || "").trim() !== centro) return false;
     if (funcao !== TODOS && (e.funcao || "").trim() !== funcao) return false;
@@ -159,7 +160,7 @@ function Estrategico() {
     return movs.filter((m) => {
       if (comp !== "todas" && m.competencia !== comp) return false;
       const e = (m.empregado_id ? empById.get(m.empregado_id) : undefined) ?? empByCod.get(m.cod_epr);
-      if (empresa !== TODOS && (m.empresa || (e?.empresa ?? "")).trim() !== empresa) return false;
+      if (empresa.length && !empresa.includes((m.empresa || (e?.empresa ?? "")).trim())) return false;
       if (depto !== TODOS && (m.departamento || (e?.departamento ?? "")).trim() !== depto)
         return false;
       if (centro !== TODOS && (e?.departamento || "").trim() !== centro) return false;
@@ -227,7 +228,7 @@ function Estrategico() {
 
   const limpar = () => {
     setComp("todas");
-    setEmpresa(TODOS);
+    setEmpresa([]);
     setDepto(TODOS);
     setCentro(TODOS);
     setFuncao(TODOS);
@@ -237,7 +238,7 @@ function Estrategico() {
 
   const haFiltros =
     comp !== "todas" ||
-    empresa !== TODOS ||
+    empresa.length > 0 ||
     depto !== TODOS ||
     centro !== TODOS ||
     funcao !== TODOS ||
@@ -270,7 +271,7 @@ function Estrategico() {
                   </SelectContent>
                 </Select>
               </div>
-              <FiltroSelect format={nomeEmpresa} label="Empresa" value={empresa} onChange={setEmpresa} options={opcoesEmpresa} />
+              <FiltroMulti format={nomeEmpresa} label="Empresa" value={empresa} onChange={setEmpresa} options={opcoesEmpresa} />
               <FiltroSelect label="Departamento" value={depto} onChange={setDepto} options={opcoesDepto} />
               <FiltroSelect label="Centro de custo" value={centro} onChange={setCentro} options={opcoesCentro} />
               <FiltroSelect label="Função" value={funcao} onChange={setFuncao} options={opcoesFuncao} />
