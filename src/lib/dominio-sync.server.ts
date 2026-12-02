@@ -348,6 +348,16 @@ export async function statusSincronizacao() {
   };
 }
 
+/** Empresas que operam com mais de um serviço e devem aparecer separadas por serviço nos painéis. */
+const EMPRESAS_POR_SERVICO = new Set([3, 11]);
+
+/** Rótulo da "empresa" do painel: nome do serviço; nas empresas 3 e 11 acrescenta "Serviço N" para não juntar os dois serviços. */
+function rotuloEmpresa(codEmp: number, codServico: string | null, descServico: string | null): string | null {
+  if (!descServico) return null;
+  if (EMPRESAS_POR_SERVICO.has(codEmp) && codServico) return `${descServico} - Serviço ${codServico}`;
+  return codServico ? `${codServico} - ${descServico}` : descServico;
+}
+
 function mapEmpregado(r: Row): Row | null {
   const cod_emp = Number(r["cod_empresa"]);
   const cod_epr = Number(r["cod_empregado"]);
@@ -365,7 +375,7 @@ function mapEmpregado(r: Row): Row | null {
     cargo: txt(r["descricao"]),
     cbo: txt(r["cbo"]),
     funcao: txt(r["descricao_funcao"]),
-    empresa: descServico ? (codServico ? `${codServico} - ${descServico}` : descServico) : null,
+    empresa: rotuloEmpresa(cod_emp, codServico, descServico),
     departamento: txt(r["descricao_dpto"]),
     sindicato: txt(r["sindicato"]),
     cpf: txt(r["cpf"]),
