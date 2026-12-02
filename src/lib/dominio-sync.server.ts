@@ -115,12 +115,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     competencia = cmp.slice(0, 8) + "01";
   }
 
-  const [emp, p13, pfer, prog] = await Promise.all([
-    qo(montar(empregadosSql)),
-    qo(montar(prov13Sql, { COMPETENCIA: competencia })),
-    qo(montar(provFeriasSql, { COMPETENCIA: competencia })),
-    qo(montar(programacaoSql)),
-  ]);
+  const [emp, prog] = await Promise.all([qo(montar(empregadosSql)), qo(montar(programacaoSql))]);
 
   const unicos = new Map<string, Row>();
   for (const r of emp) {
@@ -149,7 +144,8 @@ async function executar(origem: string): Promise<SyncResultado> {
     }
   }
 
-  const linhas13 = p13
+  const mapa13 = (p13: Row[], competencia: string) =>
+    p13
     .filter((r) => txt(r["nome"]))
     .map((r) => ({
       competencia,
@@ -166,7 +162,8 @@ async function executar(origem: string): Promise<SyncResultado> {
       fgts: num(r["fgts"]),
       pis: 0,
     }));
-  const linhasFer = pfer
+  const mapaFer = (pfer: Row[], competencia: string) =>
+    pfer
     .filter((r) => txt(r["nome"]))
     .map((r) => ({
       competencia,
@@ -204,20 +201,51 @@ async function executar(origem: string): Promise<SyncResultado> {
       dias_faltas: num(r["quantidade_faltas"]),
     }));
 
-  for (const [tabela, linhas] of [
-    ["provisoes_13", linhas13],
-    ["provisoes_ferias", linhasFer],
-    ["programacao_ferias", linhasProg],
-  ] as const) {
-    if (!linhas.length) {
-      avisos.push(`Origem sem linhas para ${tabela}; dados anteriores mantidos.`);
-      continue;
-    }
+  if (!linhasProg.length) {
+    avisos.push("Origem sem linhas para programacao_ferias; dados anteriores mantidos.");
+  } else {
     // Apaga e regrava na mesma transação: se falhar, a tabela anterior é preservada.
     await transacao(async (tx) => {
-      await exec(`delete from \`${tabela}\``, [], tx);
-      await gravar(tabela, linhas as unknown as Row[], tx);
+      await exec("delete from `programacao_ferias`", [], tx);
+      await gravar("programacao_ferias", linhasProg as unknown as Row[], tx);
     });
+  }
+
+  // Provisões (13º e férias): uma competência por vez, nos mesmos meses da janela de movimentos, para o painel
+  // poder mostrar o mês escolhido. Regrava os 2 meses mais recentes e os que ainda não existem; meses sem dados na origem são ignorados.
+  const mesesJanela = Math.min(24, Math.max(1, Number(process.env["MOVIMENTOS_MESES"]) || 6));
+  const agora = new Date();
+  const janelaProv: string[] = [];
+  for (let i = mesesJanela - 1; i >= 0; i--) janelaProv.push(mesStr(agora.getFullYear(), agora.getMonth() - i));
+  if (!janelaProv.includes(competencia)) janelaProv.push(competencia);
+  const provExistentes = new Set(
+    (await q("select distinct competencia from provisoes_ferias")).map((r) => String(r["competencia"]).slice(0, 10)),
+  );
+  const provRecentes = new Set([...janelaProv].sort().slice(-2));
+  let linhas13Total = 0;
+  let linhasFerTotal = 0;
+  for (const cmp of janelaProv) {
+    if (!provRecentes.has(cmp) && provExistentes.has(cmp)) continue;
+    const [p13, pfer] = await Promise.all([
+      qo(montar(prov13Sql, { COMPETENCIA: cmp })),
+      qo(montar(provFeriasSql, { COMPETENCIA: cmp })),
+    ]);
+    const l13 = mapa13(p13, cmp);
+    const lFer = mapaFer(pfer, cmp);
+    if (!l13.length && !lFer.length) {
+      if (cmp === competencia) avisos.push(`Origem sem provisões em ${cmp.slice(0, 7)}; dados anteriores mantidos.`);
+      continue;
+    }
+    await transacao(async (tx) => {
+      await exec("delete from `provisoes_13` where competencia = ?", [cmp], tx);
+      await exec("delete from `provisoes_ferias` where competencia = ?", [cmp], tx);
+      if (l13.length) await gravar("provisoes_13", l13 as unknown as Row[], tx);
+      if (lFer.length) await gravar("provisoes_ferias", lFer as unknown as Row[], tx);
+    });
+    if (cmp === competencia) {
+      linhas13Total = l13.length;
+      linhasFerTotal = lFer.length;
+    }
   }
 
   // Movimentos: janela dos últimos N meses (MOVIMENTOS_MESES, padrão 6). Regrava os 2 meses mais
@@ -275,7 +303,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     [
       `Sincronização Domínio (${origem})`,
       competencia,
-      empregados.length + linhas13.length + linhasFer.length + linhasProg.length + totalMov,
+      empregados.length + linhas13Total + linhasFerTotal + linhasProg.length + totalMov,
       avisos.length ? "aviso" : "ok",
       avisos.length ? avisos.join(" ").slice(0, 1000) : null,
     ],
@@ -285,8 +313,8 @@ async function executar(origem: string): Promise<SyncResultado> {
   return {
     empregados: empregados.length,
     empregados_removidos: removidos,
-    provisoes_13: linhas13.length,
-    provisoes_ferias: linhasFer.length,
+    provisoes_13: linhas13Total,
+    provisoes_ferias: linhasFerTotal,
     programacao_ferias: linhasProg.length,
     movimentos: totalMov,
     movimentos_vinculados: vinculados,

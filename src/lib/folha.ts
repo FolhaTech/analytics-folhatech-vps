@@ -241,6 +241,13 @@ export function agruparPor(
     .sort((a, b) => b.custo - a.custo);
 }
 
+/** Provisões de uma competência (AAAA-MM-DD). Em "todas", só a mais recente (as competências não se somam). */
+export function provisoesDaCompetencia<T extends { competencia: string }>(linhas: T[], comp: string): T[] {
+  const dia = (p: T) => String(p.competencia).slice(0, 10);
+  const alvo = comp !== "todas" ? comp.slice(0, 10) : linhas.reduce((m, p) => (dia(p) > m ? dia(p) : m), "");
+  return linhas.filter((p) => dia(p) === alvo);
+}
+
 export function competencias(movs: Movimento[]) {
   return [...new Set(movs.map((m) => m.competencia))].sort();
 }

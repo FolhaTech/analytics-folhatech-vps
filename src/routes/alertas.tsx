@@ -8,6 +8,7 @@ import {
   useMovimentos,
   useProgramacaoFerias,
   useProvisoesFerias,
+  provisoesDaCompetencia,
 } from "@/lib/folha";
 import { brl, dateBR, num, pct } from "@/lib/format";
 
@@ -50,7 +51,7 @@ function Alertas() {
   const feriasLimite = prog.filter(
     (p) => p.restante > 0 && p.limite && emDias(p.limite, 90),
   );
-  const feriasVencidasCusto = pFerias
+  const feriasVencidasCusto = provisoesDaCompetencia(pFerias, "todas")
     .filter((p) => p.vencimento && p.vencimento < hoje())
     .reduce((s, p) => s + p.devido + p.inss + p.fgts, 0);
 

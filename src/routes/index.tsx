@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select";
 import {
   FAMILIA_LABEL,
+  provisoesDaCompetencia,
   agruparPor,
   competencias,
   isEncargo,
@@ -193,13 +194,16 @@ function Estrategico() {
     [filtrados],
   );
 
+  // Provisões são por competência: usa a escolhida; em "todas as competências", a mais recente.
+  const p13Comp = useMemo(() => provisoesDaCompetencia(p13, comp), [p13, comp]);
+  const pFeriasComp = useMemo(() => provisoesDaCompetencia(pFerias, comp), [pFerias, comp]);
   const prov13Filtrado = useMemo(
-    () => p13.filter((p) => empregadoPassa(empDaProvisao(p))),
-    [p13, empByCodNome, empresa, depto, centro, funcao, cargo, situacao],
+    () => p13Comp.filter((p) => empregadoPassa(empDaProvisao(p))),
+    [p13Comp, empByCodNome, empresa, depto, centro, funcao, cargo, situacao],
   );
   const provFeriasFiltrado = useMemo(
-    () => pFerias.filter((p) => empregadoPassa(empDaProvisao(p))),
-    [pFerias, empByCodNome, empresa, depto, centro, funcao, cargo, situacao],
+    () => pFeriasComp.filter((p) => empregadoPassa(empDaProvisao(p))),
+    [pFeriasComp, empByCodNome, empresa, depto, centro, funcao, cargo, situacao],
   );
 
   const provisao13 = prov13Filtrado.reduce((s, p) => s + p.devido + p.inss + p.fgts, 0);
