@@ -11,7 +11,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { agruparPor, competencias, resumir, useMovimentos } from "@/lib/folha";
+import {
+  agruparPor,
+  competencias,
+  naCompetencia,
+  resumir,
+  somarInss,
+  useEmpregados,
+  useEncargosInss,
+  useMovimentos,
+} from "@/lib/folha";
 import { brl, competenciaLabel, num, pct } from "@/lib/format";
 
 export const Route = createFileRoute("/simulador")({
@@ -37,6 +46,8 @@ export const Route = createFileRoute("/simulador")({
 
 function Simulador() {
   const { data: movs = [] } = useMovimentos();
+  const { data: emps = [] } = useEmpregados();
+  const { data: encargosInss = [] } = useEncargosInss();
   const [comp, setComp] = useState("todas");
   const [reajuste, setReajuste] = useState(5);
   const [reducaoHE, setReducaoHE] = useState(0);
@@ -48,7 +59,12 @@ function Simulador() {
     [movs, comp],
   );
 
-  const r = useMemo(() => resumir(base), [base]);
+  // INSS patronal, RAT e terceiros da GPS na competência (o simulador não tem outros filtros).
+  const encargosComp = useMemo(
+    () => encargosInss.filter((l) => naCompetencia(l.competencia, comp)),
+    [encargosInss, comp],
+  );
+  const r = useMemo(() => resumir(base, somarInss(encargosComp)), [base, encargosComp]);
   const salarios = useMemo(
     () =>
       base
@@ -67,9 +83,17 @@ function Simulador() {
   const novoCusto = r.custoTotal + deltaReajuste + deltaHE + deltaHeadcount;
   const variacao = r.custoTotal ? (novoCusto - r.custoTotal) / r.custoTotal : 0;
 
+  const empPorEmpresaCod = useMemo(() => new Map(emps.map((e) => [`${e.cod_emp}|${e.cod_epr}`, e])), [emps]);
   const porDepto = useMemo(
-    () => agruparPor(base, (m) => m.departamento ?? "Não informado"),
-    [base],
+    () =>
+      agruparPor(base, (m) => m.departamento ?? "Não informado", {
+        linhas: encargosComp,
+        chave: (l) =>
+          l.cod_epr == null
+            ? "Sem empregado vinculado"
+            : (empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`)?.departamento ?? "Não informado"),
+      }),
+    [base, encargosComp, empPorEmpresaCod],
   );
 
   return (
@@ -94,7 +118,10 @@ function Simulador() {
     >
       <div className="space-y-6">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-          <Panel title="Premissas" description={`Encargo médio aplicado: ${pct(taxaEncargo)}`}>
+          <Panel
+            title="Premissas"
+            description={`Encargo médio aplicado: ${pct(taxaEncargo)} (FGTS + INSS patronal + RAT + terceiros sobre proventos)`}
+          >
             <div className="space-y-6">
               <div>
                 <div className="flex items-center justify-between">

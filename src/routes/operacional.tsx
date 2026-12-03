@@ -15,10 +15,16 @@ import {
 import {
   FAMILIA_LABEL,
   competencias,
-  isEncargo,
+  isCustoFornecido,
+  isFgts,
+  naCompetencia,
   resumir,
+  somarInss,
   useEmpregados,
+  useEncargosInss,
   useMovimentos,
+  valorInss,
+  type EncargoInss,
 } from "@/lib/folha";
 import { brl, competenciaLabel, csvDownload, dateBR, nomeEmpresa, num } from "@/lib/format";
 
@@ -46,6 +52,7 @@ export const Route = createFileRoute("/operacional")({
 function Operacional() {
   const { data: movs = [] } = useMovimentos();
   const { data: emps = [] } = useEmpregados();
+  const { data: encargosInss = [] } = useEncargosInss();
   const [comp, setComp] = useState("todas");
   const [busca, setBusca] = useState("");
   const [selecionado, setSelecionado] = useState<string | null>(null);
@@ -57,16 +64,39 @@ function Operacional() {
     [movs, comp],
   );
 
+  // INSS patronal, RAT e terceiros (GPS rateada) de cada pessoa da lista, pela empresa + código do lançamento.
+  const inssPorPessoa = useMemo(() => {
+    const chavePorEmpresaCod = new Map<string, string>();
+    for (const m of base) {
+      if (m.cod_emp != null) chavePorEmpresaCod.set(`${m.cod_emp}|${m.cod_epr}`, `${m.cod_epr}|${m.nome_empregado}`);
+    }
+    const map = new Map<string, EncargoInss[]>();
+    for (const l of encargosInss) {
+      if (l.cod_epr == null || !naCompetencia(l.competencia, comp)) continue;
+      const chave = chavePorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`);
+      if (!chave) continue;
+      const lista = map.get(chave) ?? [];
+      lista.push(l);
+      map.set(chave, lista);
+    }
+    return map;
+  }, [base, encargosInss, comp]);
+
+  // Custo = proventos + FGTS + custos fornecidos + INSS patronal, RAT e terceiros (mesma regra do custo total).
   const pessoas = useMemo(() => {
     const map = new Map<string, { chave: string; cod: number; nome: string; custo: number }>();
     for (const m of base) {
       const chave = `${m.cod_epr}|${m.nome_empregado}`;
       const cur = map.get(chave) ?? { chave, cod: m.cod_epr, nome: m.nome_empregado, custo: 0 };
-      if (m.tipo === "P" || isEncargo(m)) cur.custo += m.valor_calculado;
+      if (m.tipo === "P" || isFgts(m) || isCustoFornecido(m)) cur.custo += m.valor_calculado;
       map.set(chave, cur);
     }
+    for (const [chave, linhas] of inssPorPessoa) {
+      const cur = map.get(chave);
+      if (cur) cur.custo += linhas.reduce((s, l) => s + valorInss(l), 0);
+    }
     return [...map.values()].sort((a, b) => a.nome.localeCompare(b.nome));
-  }, [base]);
+  }, [base, inssPorPessoa]);
 
   const filtradas = pessoas.filter(
     (p) =>
@@ -76,7 +106,7 @@ function Operacional() {
 
   const atual = selecionado ?? filtradas[0]?.chave ?? null;
   const lancamentos = base.filter((m) => `${m.cod_epr}|${m.nome_empregado}` === atual);
-  const resumo = resumir(lancamentos);
+  const resumo = resumir(lancamentos, somarInss(atual ? (inssPorPessoa.get(atual) ?? []) : []));
   const ficha = emps.find(
     (e) =>
       atual !== null &&
@@ -144,7 +174,12 @@ function Operacional() {
             <Kpi label="Proventos" value={brl(resumo.proventos)} />
             <Kpi label="Descontos" value={brl(resumo.descontos)} tone="negative" />
             <Kpi label="Líquido" value={brl(resumo.liquido)} tone="positive" />
-            <Kpi label="Encargos" value={brl(resumo.encargos)} tone="warning" />
+            <Kpi
+              label="Encargos"
+              value={brl(resumo.encargos)}
+              tone="warning"
+              hint={`FGTS ${brl(resumo.fgts)} · INSS/RAT/terceiros ${brl(resumo.inssPatronal + resumo.rat + resumo.terceiros)}`}
+            />
           </div>
 
           {ficha ? (
