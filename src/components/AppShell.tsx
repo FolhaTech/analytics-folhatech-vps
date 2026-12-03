@@ -25,7 +25,7 @@ import { AlterarSenhaDialog } from "@/components/AlterarSenhaDialog";
 import { Versao } from "@/components/Versao";
 
 const NAV: { to: string; label: string; icon: typeof BarChart3; adminOnly?: boolean }[] = [
-  { to: "/", label: "Estratégico", icon: BarChart3 },
+  { to: "/", label: "Gerencial", icon: BarChart3 },
   { to: "/tatico", label: "Tático", icon: LayoutGrid },
   { to: "/operacional", label: "Operacional", icon: Users },
   { to: "/conferencia", label: "Conferência", icon: Receipt },
