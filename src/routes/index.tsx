@@ -44,7 +44,6 @@ import {
 import {
   FAMILIA_LABEL,
   provisoesDaCompetencia,
-  agruparPor,
   competencias,
   isDeducaoBase,
   isFgts,
@@ -199,11 +198,6 @@ function Gerencial() {
 
   const r = useMemo(() => resumir(filtrados), [filtrados]);
 
-  const porEmpresa = useMemo(
-    () => agruparPor(filtrados, (m) => nomeEmpresa(m.empresa)).slice(0, 6),
-    [filtrados],
-  );
-
   // Provisões são por competência: usa a escolhida; em "todas as competências", a mais recente.
   const p13Comp = useMemo(() => provisoesDaCompetencia(p13, comp), [p13, comp]);
   const pFeriasComp = useMemo(() => provisoesDaCompetencia(pFerias, comp), [pFerias, comp]);
@@ -233,25 +227,25 @@ function Gerencial() {
   // Segue competência e filtros como os movimentos; a parte sem empregado (ex.: pró-labore) só entra sem filtros de empregado.
   const filtroEmpregadoAtivo =
     empresa.length > 0 || depto !== TODOS || centro !== TODOS || funcao !== TODOS || cargo !== TODOS || situacao !== "todos";
-  const inss = useMemo(() => {
+  const encargosFiltrados = useMemo(() => {
     const alvo = comp !== "todas" ? comp.slice(0, 10) : null;
+    return encargosInss.filter((l) => {
+      if (alvo && String(l.competencia).slice(0, 10) !== alvo) return false;
+      if (l.cod_epr == null) return !filtroEmpregadoAtivo;
+      return empregadoPassa(empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`));
+    });
+  }, [encargosInss, comp, empresa, depto, centro, funcao, cargo, situacao, empPorEmpresaCod, filtroEmpregadoAtivo]);
+  const inss = useMemo(() => {
     let patronal = 0;
     let rat = 0;
     let terceiros = 0;
-    const meses = new Set<string>();
-    for (const l of encargosInss) {
-      const dia = String(l.competencia).slice(0, 10);
-      if (alvo && dia !== alvo) continue;
-      if (l.cod_epr == null) {
-        if (filtroEmpregadoAtivo) continue;
-      } else if (!empregadoPassa(empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`))) continue;
+    for (const l of encargosFiltrados) {
       patronal += Number(l.patronal) || 0;
       rat += Number(l.rat) || 0;
       terceiros += Number(l.terceiros) || 0;
-      meses.add(dia);
     }
-    return { patronal, rat, terceiros, meses: meses.size };
-  }, [encargosInss, comp, empresa, depto, centro, funcao, cargo, situacao, empPorEmpresaCod, filtroEmpregadoAtivo]);
+    return { patronal, rat, terceiros };
+  }, [encargosFiltrados]);
 
   // Composição do custo: proventos por família, custos informativos fornecidos (vale refeição, seguro...) na família
   // da rubrica, e os encargos separados em FGTS, INSS patronal, RAT e Terceiros (estes três vêm da GPS).
@@ -276,6 +270,33 @@ function Gerencial() {
     ];
     return [...custos, ...encargos].filter((x) => x.valor > 0).sort((a, b) => b.valor - a.valor);
   }, [filtrados, fgts, inss]);
+
+  // Custos fornecidos: informativas que não são FGTS nem base de cálculo (vale refeição, seguro de vida, EPI...).
+  const custosFornecidos = useMemo(
+    () => filtrados.reduce((s, m) => (m.tipo === "I" && !isFgts(m) && !isDeducaoBase(m) ? s + m.valor_calculado : s), 0),
+    [filtrados],
+  );
+  // Custo total da empresa = proventos + FGTS + INSS patronal + RAT + terceiros + custos fornecidos.
+  const custoTotal = r.proventos + fgts + inss.patronal + inss.rat + inss.terceiros + custosFornecidos;
+
+  // Custo por empresa com a mesma regra do custo total (encargos da GPS pela empresa/serviço do empregado).
+  const porEmpresa = useMemo(() => {
+    const map = new Map<string, number>();
+    const somar = (k: string, v: number) => map.set(k, (map.get(k) ?? 0) + v);
+    for (const m of filtrados) {
+      if (m.tipo === "P" || (m.tipo === "I" && !isDeducaoBase(m))) somar(nomeEmpresa(m.empresa), m.valor_calculado);
+    }
+    for (const l of encargosFiltrados) {
+      const e = l.cod_epr == null ? undefined : empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`);
+      const valor = (Number(l.patronal) || 0) + (Number(l.rat) || 0) + (Number(l.terceiros) || 0);
+      somar(e ? nomeEmpresa(e.empresa) : "Sem empregado vinculado", valor);
+    }
+    return [...map.entries()]
+      .map(([nome, custo]) => ({ nome, custo }))
+      .filter((x) => x.custo > 0)
+      .sort((a, b) => b.custo - a.custo)
+      .slice(0, 6);
+  }, [filtrados, encargosFiltrados, empPorEmpresaCod]);
 
   const comps = useMemo(() => competencias(movs), [movs]);
 
@@ -585,26 +606,35 @@ function Gerencial() {
             </Panel>
           </div>
 
-          <Panel title="Resumo financeiro" description="Valores da competência selecionada">
+          <Panel
+            title="Resumo financeiro"
+            description="Custo total = proventos + FGTS + INSS patronal + RAT + terceiros + custos fornecidos"
+          >
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <tbody className="divide-y divide-border">
-                  {[
-                    ["Proventos brutos", r.proventos],
-                    ["Descontos", -r.descontos],
-                    ["Líquido a pagar", r.liquido],
-                    ["FGTS", fgts],
-                    ["INSS patronal", inss.patronal],
-                    ["RAT", inss.rat],
-                    ["Terceiros", inss.terceiros],
-                    ["Benefícios", r.beneficios],
-                    ["Custo total", r.custoTotal],
-                  ].map(([label, valor]) => (
-                    <tr key={label as string}>
-                      <td className="py-2 text-muted-foreground">{label as string}</td>
-                      <td className="py-2 text-right tabular">{brl(valor as number)}</td>
+                  {(
+                    [
+                      ["Proventos brutos", r.proventos],
+                      ["Descontos", -r.descontos],
+                      ["Líquido a pagar", r.liquido],
+                      ["FGTS", fgts],
+                      ["INSS patronal", inss.patronal],
+                      ["RAT", inss.rat],
+                      ["Terceiros", inss.terceiros],
+                      ["Custos fornecidos (vale refeição, seguro, EPI...)", custosFornecidos],
+                      ["Benefícios pagos na folha (já nos proventos)", r.beneficios],
+                    ] as [string, number][]
+                  ).map(([label, valor]) => (
+                    <tr key={label}>
+                      <td className="py-2 text-muted-foreground">{label}</td>
+                      <td className="py-2 text-right tabular">{brl(valor)}</td>
                     </tr>
                   ))}
+                  <tr className="font-semibold">
+                    <td className="py-2">Custo total</td>
+                    <td className="py-2 text-right tabular">{brl(custoTotal)}</td>
+                  </tr>
                 </tbody>
               </table>
             </div>

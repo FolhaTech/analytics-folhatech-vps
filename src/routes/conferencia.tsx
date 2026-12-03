@@ -12,7 +12,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { competencias, useEmpregados, useMovimentos, type Empregado, type Movimento } from "@/lib/folha";
+import {
+  competencias,
+  isDeducaoBase,
+  isFgts,
+  useEmpregados,
+  useEncargosInss,
+  useMovimentos,
+  type Empregado,
+  type Movimento,
+} from "@/lib/folha";
 import { brl, competenciaLabel, csvDownload, nomeEmpresa, num } from "@/lib/format";
 
 export const Route = createFileRoute("/conferencia")({
@@ -33,7 +42,8 @@ export const Route = createFileRoute("/conferencia")({
   component: Conferencia,
 });
 
-// Mesma classificação do extrato do Domínio: P provento, D desconto, I informativa (FGTS), ID informativa dedutora.
+// Mesma classificação do extrato do Domínio: P provento, D desconto, I informativa, ID informativa dedutora.
+// As informativas trazem o FGTS e também custos fornecidos (vale refeição, seguro de vida, EPI...).
 const TIPO_LABEL: Record<string, string> = {
   P: "Provento",
   D: "Desconto",
@@ -46,23 +56,37 @@ type Totais = {
   proventos: number;
   descontos: number;
   informativa: number;
+  fgts: number;
+  fornecidos: number;
   dedutora: number;
   pessoas: Set<string>;
 };
 
-const vazio = (): Totais => ({ proventos: 0, descontos: 0, informativa: 0, dedutora: 0, pessoas: new Set() });
+const vazio = (): Totais => ({
+  proventos: 0,
+  descontos: 0,
+  informativa: 0,
+  fgts: 0,
+  fornecidos: 0,
+  dedutora: 0,
+  pessoas: new Set(),
+});
 
 function somar(t: Totais, m: Movimento) {
   if (m.tipo === "P") t.proventos += m.valor_calculado;
   else if (m.tipo === "D") t.descontos += m.valor_calculado;
-  else if (m.tipo === "I") t.informativa += m.valor_calculado;
-  else if (m.tipo === "ID") t.dedutora += m.valor_calculado;
+  else if (m.tipo === "I") {
+    t.informativa += m.valor_calculado;
+    if (isFgts(m)) t.fgts += m.valor_calculado;
+    else if (!isDeducaoBase(m)) t.fornecidos += m.valor_calculado;
+  } else if (m.tipo === "ID") t.dedutora += m.valor_calculado;
   t.pessoas.add(`${m.empresa ?? ""}|${m.cod_epr}`);
 }
 
 function Conferencia() {
   const { data: movs = [], isLoading } = useMovimentos();
   const { data: emps = [] } = useEmpregados();
+  const { data: encargosInss = [] } = useEncargosInss();
   const [comp, setComp] = useState<string>("");
   const [empresas, setEmpresas] = useState<string[]>([]);
 
@@ -154,6 +178,23 @@ function Conferencia() {
     return { total: vistos.size, contagem: [...contagem.entries()].sort((a, b) => b[1] - a[1]), admissoes, demissoes };
   }, [base, compAtual, empById, empPorCod]);
 
+  // INSS patronal, RAT e terceiros da GPS (rateados por empregado), na competência e empresas/serviços escolhidos.
+  const empPorEmpresaCod = useMemo(() => new Map(emps.map((e) => [`${e.cod_emp}|${e.cod_epr}`, e])), [emps]);
+  const inss = useMemo(() => {
+    const t = { patronal: 0, rat: 0, terceiros: 0 };
+    for (const l of encargosInss) {
+      if (String(l.competencia).slice(0, 10) !== compAtual.slice(0, 10)) continue;
+      if (empresas.length) {
+        const e = l.cod_epr == null ? undefined : empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`);
+        if (!e || !empresas.includes((e.empresa ?? "").trim())) continue;
+      }
+      t.patronal += Number(l.patronal) || 0;
+      t.rat += Number(l.rat) || 0;
+      t.terceiros += Number(l.terceiros) || 0;
+    }
+    return t;
+  }, [encargosInss, compAtual, empresas, empPorEmpresaCod]);
+
   const liquido = (t: Totais) => t.proventos - t.descontos;
 
   return (
@@ -187,7 +228,12 @@ function Conferencia() {
             <Kpi label="Proventos" value={brl(geral.proventos)} tone="positive" />
             <Kpi label="Descontos" value={brl(geral.descontos)} />
             <Kpi label="Líquido da folha" value={brl(liquido(geral))} hint="Proventos − descontos" />
-            <Kpi label="Informativa (FGTS)" value={brl(geral.informativa)} tone="warning" hint={`Dedutora: ${brl(geral.dedutora)}`} />
+            <Kpi
+              label="FGTS"
+              value={brl(geral.fgts)}
+              tone="warning"
+              hint={`Total de informativas: ${brl(geral.informativa)} · dedutora: ${brl(geral.dedutora)}`}
+            />
             <Kpi label="Empregados na folha" value={num(geral.pessoas.size, 0)} hint={`${situacoes.admissoes} admissões · ${situacoes.demissoes} demissões no mês`} />
           </div>
 
@@ -201,7 +247,8 @@ function Conferencia() {
                     <th className="py-2 text-right">Proventos</th>
                     <th className="py-2 text-right">Descontos</th>
                     <th className="py-2 text-right">Líquido</th>
-                    <th className="py-2 text-right">Informativa (FGTS)</th>
+                    <th className="py-2 text-right">Informativas</th>
+                    <th className="py-2 text-right">FGTS</th>
                     <th className="py-2 text-right">Inf. dedutora</th>
                   </tr>
                 </thead>
@@ -214,6 +261,7 @@ function Conferencia() {
                       <td className="py-2 text-right tabular">{brl(t.descontos)}</td>
                       <td className="py-2 text-right tabular font-medium">{brl(liquido(t))}</td>
                       <td className="py-2 text-right tabular">{brl(t.informativa)}</td>
+                      <td className="py-2 text-right tabular">{brl(t.fgts)}</td>
                       <td className="py-2 text-right tabular">{brl(t.dedutora)}</td>
                     </tr>
                   ))}
@@ -225,6 +273,7 @@ function Conferencia() {
                       <td className="py-2 text-right tabular">{brl(geral.descontos)}</td>
                       <td className="py-2 text-right tabular">{brl(liquido(geral))}</td>
                       <td className="py-2 text-right tabular">{brl(geral.informativa)}</td>
+                      <td className="py-2 text-right tabular">{brl(geral.fgts)}</td>
                       <td className="py-2 text-right tabular">{brl(geral.dedutora)}</td>
                     </tr>
                   ) : null}
@@ -315,11 +364,27 @@ function Conferencia() {
                 </ul>
               </Panel>
 
-              <Panel title="Encargos" description="Informativas do mês">
+              <Panel title="Encargos e informativas" description="Custos da empresa no mês">
                 <ul className="divide-y divide-border text-sm">
                   <li className="flex justify-between py-2">
-                    <span>FGTS do mês (informativa)</span>
-                    <span className="tabular">{brl(geral.informativa)}</span>
+                    <span>FGTS (rubricas de FGTS)</span>
+                    <span className="tabular">{brl(geral.fgts)}</span>
+                  </li>
+                  <li className="flex justify-between py-2">
+                    <span>INSS patronal</span>
+                    <span className="tabular">{brl(inss.patronal)}</span>
+                  </li>
+                  <li className="flex justify-between py-2">
+                    <span>RAT</span>
+                    <span className="tabular">{brl(inss.rat)}</span>
+                  </li>
+                  <li className="flex justify-between py-2">
+                    <span>Terceiros</span>
+                    <span className="tabular">{brl(inss.terceiros)}</span>
+                  </li>
+                  <li className="flex justify-between py-2">
+                    <span>Custos fornecidos (outras informativas)</span>
+                    <span className="tabular">{brl(geral.fornecidos)}</span>
                   </li>
                   <li className="flex justify-between py-2">
                     <span>Informativa dedutora (dependentes IRRF)</span>
@@ -327,8 +392,9 @@ function Conferencia() {
                   </li>
                 </ul>
                 <p className="mt-3 text-xs text-muted-foreground">
-                  INSS patronal, RAT e terceiros ainda não estão na base do painel: dependem das bases do
-                  Domínio. Empresas: {empresas.length ? empresas.map(nomeEmpresa).join(", ") : "todas"}.
+                  INSS patronal, RAT e terceiros vêm da GPS do Domínio; ao escolher serviços, é a parte da guia rateada
+                  pelos proventos dos empregados. Custos fornecidos: vale refeição, seguro de vida, EPI e outras
+                  informativas que não são FGTS. Empresas: {empresas.length ? empresas.map(nomeEmpresa).join(", ") : "todas"}.
                 </p>
               </Panel>
             </div>
