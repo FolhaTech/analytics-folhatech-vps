@@ -13,7 +13,19 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Coins, RotateCcw, TrendingDown, TrendingUp, Users } from "lucide-react";
+import {
+  CalendarDays,
+  Clock,
+  Coins,
+  Gift,
+  Landmark,
+  RotateCcw,
+  TrendingDown,
+  UserMinus,
+  UserPlus,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Kpi, Panel } from "@/components/Kpi";
 import { FiltroMulti } from "@/components/FiltroMulti";
@@ -44,13 +56,13 @@ import { brl, brlCompact, competenciaLabel, num, pct, nomeEmpresa } from "@/lib/
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Painel Estratégico | Folhatech Analytics" },
+      { title: "Painel Gerencial | Folhatech Analytics" },
       {
         name: "description",
         content:
-          "Custo total de pessoal, encargos, provisões e headcount da folha de pagamento em visão estratégica.",
+          "Custo total de pessoal, encargos, provisões e headcount da folha de pagamento em visão gerencial.",
       },
-      { property: "og:title", content: "Painel Estratégico | Folhatech Analytics" },
+      { property: "og:title", content: "Painel Gerencial | Folhatech Analytics" },
       {
         property: "og:description",
         content: "Visão executiva do custo de pessoal, encargos e provisões.",
@@ -59,7 +71,7 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: Estrategico,
+  component: Gerencial,
 });
 
 const CORES = [
@@ -113,7 +125,7 @@ function FiltroSelect({
   );
 }
 
-function Estrategico() {
+function Gerencial() {
   const { data: movs = [], isLoading } = useMovimentos();
   const { data: emps = [] } = useEmpregados();
   const { data: p13 = [] } = useProvisoes13();
@@ -215,11 +227,46 @@ function Estrategico() {
     0,
   );
 
-  const ativos = empsFiltrados.filter((e) => !e.data_demissao).length;
-  const desligados = empsFiltrados.filter((e) => e.data_demissao).length;
-  const turnover = empsFiltrados.length ? desligados / empsFiltrados.length : 0;
+  // FGTS do mês: informativas (tipo I), mesma regra da aba Conferência e do extrato do Domínio.
+  const fgts = useMemo(
+    () => filtrados.reduce((s, m) => (m.tipo === "I" ? s + m.valor_calculado : s), 0),
+    [filtrados],
+  );
 
   const comps = useMemo(() => competencias(movs), [movs]);
+
+  // Período (AAAA-MM) da competência escolhida; em "todas", da primeira à última competência da base.
+  const periodo = useMemo(() => {
+    const mes = (c: string) => String(c).slice(0, 7);
+    if (comp !== "todas") return { de: mes(comp), ate: mes(comp) };
+    if (!comps.length) return null;
+    return { de: mes(comps[0]!), ate: mes(comps[comps.length - 1]!) };
+  }, [comp, comps]);
+  const periodoLabel = periodo
+    ? periodo.de === periodo.ate
+      ? competenciaLabel(`${periodo.de}-01`)
+      : `${competenciaLabel(`${periodo.de}-01`)} a ${competenciaLabel(`${periodo.ate}-01`)}`
+    : "todo o histórico";
+
+  const movimentacao = useMemo(() => {
+    const mes = (d: string | null) => (d ? String(d).slice(0, 7) : "");
+    const noPeriodo = (d: string | null) =>
+      !!d && (!periodo || (mes(d) >= periodo.de && mes(d) <= periodo.ate));
+    let admitidos = 0;
+    let demitidos = 0;
+    let ativosFim = 0;
+    for (const e of empsFiltrados) {
+      if (noPeriodo(e.admissao)) admitidos++;
+      if (noPeriodo(e.data_demissao)) demitidos++;
+      // Ativo no fim do período: admitido até o fim e sem demissão até o fim.
+      const admitidoAte = !periodo || !e.admissao || mes(e.admissao) <= periodo.ate;
+      const desligadoAte = !!e.data_demissao && (!periodo || mes(e.data_demissao) <= periodo.ate);
+      if (admitidoAte && !desligadoAte) ativosFim++;
+    }
+    // Turnover = média entre admissões e desligamentos ÷ quadro ativo no fim do período.
+    const turnover = ativosFim ? (admitidos + demitidos) / 2 / ativosFim : 0;
+    return { admitidos, demitidos, ativosFim, turnover };
+  }, [empsFiltrados, periodo]);
 
   const opcoesEmpresa = useMemo(
     () => opcoes([...movs.map((m) => m.empresa ?? ""), ...emps.map((e) => e.empresa ?? "")]),
@@ -253,12 +300,12 @@ function Estrategico() {
     situacao !== "todos";
 
   return (
-    <AppShell title="Painel Estratégico" subtitle="Visão executiva do custo de pessoal">
+    <AppShell title="Painel Gerencial" subtitle="Visão gerencial da folha de pagamento">
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Carregando dados da folha…</p>
       ) : (
         <div className="space-y-6">
-          <Panel title="Filtros" description="Refine a visão estratégica por dimensões da folha">
+          <Panel title="Filtros" description="Refine a visão gerencial por dimensões da folha">
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-40 flex-1">
                 <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -311,48 +358,75 @@ function Estrategico() {
             </div>
           </Panel>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
             <Kpi
               label="Proventos"
               value={brl(r.proventos)}
-              hint={`Custo total (proventos + encargos): ${brl(r.custoTotal)}`}
+              hint={`${num(r.empregados, 0)} empregados na folha`}
               tone="positive"
               icon={<Coins className="size-4" />}
             />
             <Kpi
-              label="Encargos patronais"
-              value={brl(r.encargos)}
-              hint={`${pct(r.proventos ? r.encargos / r.proventos : 0)} sobre proventos`}
-              tone="warning"
-              icon={<TrendingUp className="size-4" />}
+              label="Descontos"
+              value={brl(r.descontos)}
+              hint={`${pct(r.proventos ? r.descontos / r.proventos : 0)} sobre proventos`}
+              tone="negative"
+              icon={<TrendingDown className="size-4" />}
             />
             <Kpi
               label="Líquido a pagar"
               value={brl(r.liquido)}
-              hint={`Descontos: ${brl(r.descontos)}`}
-              icon={<TrendingDown className="size-4" />}
+              hint="Proventos − descontos"
+              icon={<Wallet className="size-4" />}
             />
             <Kpi
-              label="Empregados na folha"
-              value={num(r.empregados, 0)}
-              hint={`Custo médio: ${brl(r.empregados ? r.custoTotal / r.empregados : 0)}`}
-              icon={<Users className="size-4" />}
+              label="FGTS"
+              value={brl(fgts)}
+              hint={`${pct(r.proventos ? fgts / r.proventos : 0)} sobre proventos`}
+              tone="warning"
+              icon={<Landmark className="size-4" />}
             />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Kpi label="Provisão 13º salário" value={brl(provisao13)} hint={`${prov13Filtrado.length} empregados`} />
-            <Kpi label="Provisão de férias" value={brl(provisaoFerias)} hint={`${provFeriasFiltrado.length} empregados`} />
             <Kpi
               label="Horas extras"
               value={brl(r.horasExtrasValor)}
               hint={`${num(r.horasExtrasHoras, 1)} h · ${pct(r.proventos ? r.horasExtrasValor / r.proventos : 0)} dos proventos`}
               tone={r.proventos && r.horasExtrasValor / r.proventos > 0.05 ? "warning" : "default"}
+              icon={<Clock className="size-4" />}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <Kpi
+              label="Provisão de férias"
+              value={brl(provisaoFerias)}
+              hint={`${provFeriasFiltrado.length} empregados`}
+              icon={<CalendarDays className="size-4" />}
+            />
+            <Kpi
+              label="Provisão de 13º salário"
+              value={brl(provisao13)}
+              hint={`${prov13Filtrado.length} empregados`}
+              icon={<Gift className="size-4" />}
+            />
+            <Kpi
+              label="Admitidos"
+              value={num(movimentacao.admitidos, 0)}
+              hint={periodoLabel}
+              tone="positive"
+              icon={<UserPlus className="size-4" />}
+            />
+            <Kpi
+              label="Demitidos"
+              value={num(movimentacao.demitidos, 0)}
+              hint={periodoLabel}
+              tone="negative"
+              icon={<UserMinus className="size-4" />}
             />
             <Kpi
               label="Turnover acumulado"
-              value={pct(turnover)}
-              hint={`${ativos} ativos · ${desligados} desligados`}
+              value={pct(movimentacao.turnover)}
+              hint={`(admitidos + demitidos) ÷ 2 ÷ ${num(movimentacao.ativosFim, 0)} ativos no fim do período`}
+              icon={<Users className="size-4" />}
             />
           </div>
 
@@ -429,7 +503,7 @@ function Estrategico() {
                     ["Proventos brutos", r.proventos],
                     ["Descontos", -r.descontos],
                     ["Líquido a pagar", r.liquido],
-                    ["Encargos patronais", r.encargos],
+                    ["FGTS", fgts],
                     ["Benefícios", r.beneficios],
                     ["Custo total", r.custoTotal],
                   ].map(([label, valor]) => (
