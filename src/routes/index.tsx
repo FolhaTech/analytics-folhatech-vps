@@ -46,7 +46,8 @@ import {
   provisoesDaCompetencia,
   agruparPor,
   competencias,
-  isEncargo,
+  isDeducaoBase,
+  isFgts,
   resumir,
   useEmpregados,
   useEncargosInss,
@@ -198,18 +199,6 @@ function Gerencial() {
 
   const r = useMemo(() => resumir(filtrados), [filtrados]);
 
-  const porFamilia = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const m of filtrados) {
-      if ((m.tipo === "D" || m.tipo === "ID") && !isEncargo(m)) continue;
-      const k = isEncargo(m) ? "ENCARGO" : m.familia;
-      map.set(k, (map.get(k) ?? 0) + m.valor_calculado);
-    }
-    return [...map.entries()]
-      .map(([k, v]) => ({ nome: FAMILIA_LABEL[k] ?? k, valor: v }))
-      .sort((a, b) => b.valor - a.valor);
-  }, [filtrados]);
-
   const porEmpresa = useMemo(
     () => agruparPor(filtrados, (m) => nomeEmpresa(m.empresa)).slice(0, 6),
     [filtrados],
@@ -233,9 +222,10 @@ function Gerencial() {
     0,
   );
 
-  // FGTS do mês: informativas (tipo I), mesma regra da aba Conferência e do extrato do Domínio.
+  // FGTS: só as informativas de FGTS (mês, férias, 13º, rescisão, multa). As demais informativas são
+  // custos fornecidos (vale refeição, seguro de vida, EPI...) e não entram aqui.
   const fgts = useMemo(
-    () => filtrados.reduce((s, m) => (m.tipo === "I" ? s + m.valor_calculado : s), 0),
+    () => filtrados.reduce((s, m) => (isFgts(m) ? s + m.valor_calculado : s), 0),
     [filtrados],
   );
 
@@ -262,6 +252,30 @@ function Gerencial() {
     }
     return { patronal, rat, terceiros, meses: meses.size };
   }, [encargosInss, comp, empresa, depto, centro, funcao, cargo, situacao, empPorEmpresaCod, filtroEmpregadoAtivo]);
+
+  // Composição do custo: proventos por família, custos informativos fornecidos (vale refeição, seguro...) na família
+  // da rubrica, e os encargos separados em FGTS, INSS patronal, RAT e Terceiros (estes três vêm da GPS).
+  // Descontos, informativas dedutoras e bases de cálculo não são custo e ficam de fora.
+  const porFamilia = useMemo(() => {
+    const map = new Map<string, number>();
+    const somar = (k: string, v: number) => map.set(k, (map.get(k) ?? 0) + v);
+    for (const m of filtrados) {
+      if (isFgts(m)) continue; // entra abaixo, como FGTS
+      if (m.tipo === "I") {
+        if (!isDeducaoBase(m)) somar(FAMILIA_LABEL[m.familia === "ENCARGO" ? "OUTROS" : m.familia] ?? m.familia, m.valor_calculado);
+      } else if (m.tipo === "P") {
+        somar(FAMILIA_LABEL[m.familia === "ENCARGO" ? "OUTROS" : m.familia] ?? m.familia, m.valor_calculado);
+      }
+    }
+    const custos = [...map.entries()].map(([nome, valor]) => ({ nome, valor, encargo: false }));
+    const encargos = [
+      { nome: "FGTS", valor: fgts, encargo: true },
+      { nome: "INSS patronal", valor: inss.patronal, encargo: true },
+      { nome: "RAT", valor: inss.rat, encargo: true },
+      { nome: "Terceiros", valor: inss.terceiros, encargo: true },
+    ];
+    return [...custos, ...encargos].filter((x) => x.valor > 0).sort((a, b) => b.valor - a.valor);
+  }, [filtrados, fgts, inss]);
 
   const comps = useMemo(() => competencias(movs), [movs]);
 
@@ -500,7 +514,10 @@ function Gerencial() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Composição do custo por família de rubrica">
+            <Panel
+              title="Composição do custo por família de rubrica"
+              description="Encargos (em destaque): FGTS, INSS patronal, RAT e Terceiros"
+            >
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={porFamilia} margin={{ left: 10, right: 10 }}>
@@ -526,7 +543,11 @@ function Gerencial() {
                         color: "var(--popover-foreground)",
                       }}
                     />
-                    <Bar dataKey="valor" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="valor" fill="var(--chart-1)" radius={[4, 4, 0, 0]}>
+                      {porFamilia.map((f) => (
+                        <Cell key={f.nome} fill={f.encargo ? "var(--chart-3)" : "var(--chart-1)"} />
+                      ))}
+                    </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>

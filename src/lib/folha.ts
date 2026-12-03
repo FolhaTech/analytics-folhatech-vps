@@ -193,6 +193,16 @@ export const FAMILIA_LABEL: Record<string, string> = {
   OUTROS: "Outros",
 };
 
+/** Informativa (tipo I) que é só base de cálculo (ex.: "DEDUCAO BASE FGTS FERIAS"), não um custo. */
+export const isDeducaoBase = (m: Movimento) => /DEDU[CÇ][AÃ]O\s+BASE/i.test(m.rubrica);
+
+/**
+ * FGTS a cargo da empresa: informativas (tipo I) cuja rubrica é de FGTS ("F.G.T.S DO MES", "FGTS FERIAS",
+ * "F.G.T.S 40%" etc.). As demais informativas são custos fornecidos (vale refeição, seguro, EPI...), não FGTS.
+ */
+export const isFgts = (m: Movimento) =>
+  m.tipo === "I" && /F\.?\s*G\.?\s*T\.?\s*S/i.test(m.rubrica) && !isDeducaoBase(m);
+
 export const isEncargo = (m: Movimento) =>
   m.tipo === "I" || m.rubrica.toUpperCase().includes("EMPREGADOR");
 
