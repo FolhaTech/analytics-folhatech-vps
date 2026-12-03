@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Versao } from "@/components/Versao";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -111,6 +112,7 @@ function AuthPage() {
           <p className="mt-6 text-center text-xs text-muted-foreground">
             O acesso é criado pelo administrador na aba Usuários.
           </p>
+          <Versao className="mt-2 text-center" />
         </div>
       </div>
     </div>

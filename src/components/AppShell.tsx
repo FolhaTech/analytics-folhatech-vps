@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Marca } from "@/components/Marca";
 import { AlterarSenhaDialog } from "@/components/AlterarSenhaDialog";
+import { Versao } from "@/components/Versao";
 
 const NAV: { to: string; label: string; icon: typeof BarChart3; adminOnly?: boolean }[] = [
   { to: "/", label: "Estratégico", icon: BarChart3 },
@@ -121,6 +122,7 @@ export function AppShell({
             <LogOut className="size-4" /> Sair
           </Button>
           <AlterarSenhaDialog />
+          <Versao className="mt-3 px-2" />
         </div>
       </aside>
 
@@ -131,6 +133,7 @@ export function AppShell({
             {subtitle ? (
               <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
             ) : null}
+            <Versao className="mt-1 md:hidden" />
           </div>
           <div className="flex items-center gap-2">
             {actions}
