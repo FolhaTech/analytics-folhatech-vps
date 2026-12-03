@@ -26,6 +26,7 @@ export const COLUNAS = {
     "cod_epr", "nome", "admissao", "vencimento", "vencidas", "avos", "inicio", "fim", "dias_direito",
     "gozados", "restante", "limite", "dias_afast", "dias_faltas",
   ],
+  encargos_inss: ["competencia", "cod_emp", "filial", "cod_epr", "proventos", "patronal", "rat", "terceiros"],
 } as const;
 
 export type Tabela = keyof typeof COLUNAS;
@@ -68,6 +69,7 @@ const ORDEM: Record<Tabela, string> = {
   provisoes_13: "nome",
   provisoes_ferias: "nome",
   programacao_ferias: "nome",
+  encargos_inss: "competencia",
 };
 
 /** Condição de empresa/departamento do usuário sobre empregados (alias informado). */
@@ -120,6 +122,21 @@ export async function lerPagina(tabela: Tabela, pagina: number, esc: Escopo, adm
     filtro = `((t.cod_emp is not null and exists (select 1 from empregados e
       where e.cod_emp = t.cod_emp and e.cod_epr = t.cod_epr and ${a}))
       or (t.cod_emp is null and ${pessoa("t.cod_epr", "t.nome")}))`;
+  } else if (tabela === "encargos_inss") {
+    // Rateio da guia por empregado: segue o escopo do empregado. A parte sem empregado é da empresa inteira:
+    // só aparece para quem vê a empresa toda (todas as empresas ou a empresa no escopo, sem restrição de departamento).
+    const a = escopoSql("e", esc, params);
+    let semEmpregado = "1 = 0";
+    if (esc.fullDept) {
+      if (esc.allCompanies) semEmpregado = "1 = 1";
+      else if (esc.codes.length) {
+        semEmpregado = "t.cod_emp in (?)";
+        params.push(esc.codes);
+      }
+    }
+    filtro = `((t.cod_epr is not null and exists (select 1 from empregados e
+      where e.cod_emp = t.cod_emp and e.cod_epr = t.cod_epr and ${a}))
+      or (t.cod_epr is null and ${semEmpregado}))`;
   } else filtro = pessoa("t.cod_epr", "t.nome");
 
   return q(`select t.* from \`${tabela}\` t where ${filtro} order by t.${ORDEM[tabela]}, t.id limit 1000 offset ${off}`, params);

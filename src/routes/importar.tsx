@@ -212,7 +212,8 @@ function Importar() {
                 {num(ultimaSync.movimentos, 0)} movimentos ({num(ultimaSync.movimentos_vinculados, 0)}{" "}
                 vinculados) · {num(ultimaSync.provisoes_13, 0)} provisões 13º ·{" "}
                 {num(ultimaSync.provisoes_ferias, 0)} provisões férias ·{" "}
-                {num(ultimaSync.programacao_ferias, 0)} programações
+                {num(ultimaSync.programacao_ferias, 0)} programações ·{" "}
+                {num(ultimaSync.encargos_inss, 0)} linhas de encargos INSS
               </p>
             ) : (
               <p className="text-sm text-muted-foreground">

@@ -4,6 +4,7 @@ import { classificarFamilia } from "@/lib/payroll-parser";
 import { exec, getPool, getPoolOrigem, iso, q, qo, transacao, type Row } from "@/lib/db.server";
 import { gravar } from "@/lib/tabelas.server";
 import empregadosSql from "../../sql/empregados.sql?raw";
+import encargosInssSql from "../../sql/encargos_inss.sql?raw";
 import movimentosSql from "../../sql/movimentos.sql?raw";
 import programacaoSql from "../../sql/programacao_de_ferias.sql?raw";
 import provFeriasSql from "../../sql/provisao_de_ferias.sql?raw";
@@ -17,6 +18,7 @@ export type SyncResultado = {
   programacao_ferias: number;
   movimentos: number;
   movimentos_vinculados: number;
+  encargos_inss: number;
   competencia: string;
   meses_movimentos: string[];
   segundos: number;
@@ -50,7 +52,7 @@ function montar(sql: string, parametros: Record<string, string> = {}): string {
 }
 
 /** Tabelas de origem observadas para saber se o Domínio mudou desde a última sincronização. */
-const TABELAS_ORIGEM = ["foempregados", "fomovtoserv", "foprovisoes", "foprovisoes_valores", "foferias_aquisitivos", "foferias_programacao"];
+const TABELAS_ORIGEM = ["foempregados", "fomovtoserv", "foprovisoes", "foprovisoes_valores", "foferias_aquisitivos", "foferias_programacao", "foguiainss"];
 
 export async function assinaturaOrigem(): Promise<string> {
   const c = await getPoolOrigem().getConnection();
@@ -298,6 +300,39 @@ async function executar(origem: string): Promise<SyncResultado> {
     totalMov += linhas.length;
   }
 
+  // Encargos de INSS (patronal, RAT e terceiros) da GPS, rateados por empregado: mesmos meses regravados dos movimentos,
+  // mais os meses da janela que ainda não têm encargos no painel (ex.: logo depois de criar a tabela).
+  // Se a tabela ainda não existe (falta rodar "node scripts/db.mjs migrar"), pula com aviso em vez de derrubar a sincronização.
+  const encargosLidos = await q("select distinct competencia from encargos_inss").catch(() => null);
+  if (!encargosLidos) avisos.push('Tabela encargos_inss não existe; rode "node scripts/db.mjs migrar" para trazer INSS patronal, RAT e terceiros.');
+  const encargosExistentes = new Set((encargosLidos ?? []).map((r) => String(r["competencia"]).slice(0, 10)));
+  const mesesEncargos = encargosLidos ? janela.filter((m) => regravar.includes(m) || !encargosExistentes.has(m)) : [];
+  let totalEncargos = 0;
+  for (const mes of mesesEncargos) {
+    const [ano, m] = [Number(mes.slice(0, 4)), Number(mes.slice(5, 7))];
+    const fim = mesStr(ano, m);
+    const enc = await qo(montar(encargosInssSql, { MOV_INICIO: mes, MOV_FIM: fim }));
+    const linhas = enc.map((r) => ({
+      competencia: mes,
+      cod_emp: num(r["cod_empresa"]),
+      filial: r["filial"] == null ? null : num(r["filial"]),
+      cod_epr: r["cod_empregado"] == null ? null : num(r["cod_empregado"]),
+      proventos: num(r["proventos"]),
+      patronal: num(r["patronal"]),
+      rat: num(r["rat"]),
+      terceiros: num(r["terceiros"]),
+    }));
+    if (!linhas.length) {
+      if (regravar.includes(mes)) avisos.push(`Origem sem guia de INSS em ${mes.slice(0, 7)}; encargos anteriores mantidos.`);
+      continue;
+    }
+    await transacao(async (tx) => {
+      await exec("delete from encargos_inss where competencia = ?", [mes], tx);
+      await gravar("encargos_inss", linhas as unknown as Row[], tx);
+    });
+    totalEncargos += linhas.length;
+  }
+
   const vinculados = await revincularMovimentos();
 
   await exec(
@@ -305,7 +340,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     [
       `Sincronização Domínio (${origem})`,
       competencia,
-      empregados.length + linhas13Total + linhasFerTotal + linhasProg.length + totalMov,
+      empregados.length + linhas13Total + linhasFerTotal + linhasProg.length + totalMov + totalEncargos,
       avisos.length ? "aviso" : "ok",
       avisos.length ? avisos.join(" ").slice(0, 1000) : null,
     ],
@@ -320,6 +355,7 @@ async function executar(origem: string): Promise<SyncResultado> {
     programacao_ferias: linhasProg.length,
     movimentos: totalMov,
     movimentos_vinculados: vinculados,
+    encargos_inss: totalEncargos,
     competencia,
     meses_movimentos: regravar,
     segundos: Math.round((Date.now() - t0) / 100) / 10,
