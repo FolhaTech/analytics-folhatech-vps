@@ -1,5 +1,6 @@
 {
   "name": "tanstack_start_ts",
+  "version": "1.0.0",
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -9,7 +10,10 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "versao:patch": "npm version patch --no-git-tag-version",
+    "versao:minor": "npm version minor --no-git-tag-version",
+    "versao:major": "npm version major --no-git-tag-version"
   },
   "overrides": {
     "rolldown": "1.2.1"
