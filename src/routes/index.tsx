@@ -20,6 +20,8 @@ import {
   Coins,
   Gift,
   Landmark,
+  PiggyBank,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   TrendingDown,
@@ -386,7 +388,7 @@ function Gerencial() {
             </div>
           </Panel>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi
               label="Proventos"
               value={brl(r.proventos)}
@@ -408,13 +410,6 @@ function Gerencial() {
               icon={<Wallet className="size-4" />}
             />
             <Kpi
-              label="FGTS"
-              value={brl(fgts)}
-              hint={`${pct(r.proventos ? fgts / r.proventos : 0)} sobre proventos`}
-              tone="warning"
-              icon={<Landmark className="size-4" />}
-            />
-            <Kpi
               label="Horas extras"
               value={brl(r.horasExtrasValor)}
               hint={`${num(r.horasExtrasHoras, 1)} h · ${pct(r.proventos ? r.horasExtrasValor / r.proventos : 0)} dos proventos`}
@@ -423,42 +418,14 @@ function Gerencial() {
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Kpi
-              label="Provisão de férias"
-              value={brl(provisaoFerias)}
-              hint={`${provFeriasFiltrado.length} empregados`}
-              icon={<CalendarDays className="size-4" />}
+              label="FGTS"
+              value={brl(fgts)}
+              hint={`${pct(r.proventos ? fgts / r.proventos : 0)} sobre proventos`}
+              tone="warning"
+              icon={<PiggyBank className="size-4" />}
             />
-            <Kpi
-              label="Provisão de 13º salário"
-              value={brl(provisao13)}
-              hint={`${prov13Filtrado.length} empregados`}
-              icon={<Gift className="size-4" />}
-            />
-            <Kpi
-              label="Admitidos"
-              value={num(movimentacao.admitidos, 0)}
-              hint={periodoLabel}
-              tone="positive"
-              icon={<UserPlus className="size-4" />}
-            />
-            <Kpi
-              label="Demitidos"
-              value={num(movimentacao.demitidos, 0)}
-              hint={periodoLabel}
-              tone="negative"
-              icon={<UserMinus className="size-4" />}
-            />
-            <Kpi
-              label="Turnover acumulado"
-              value={pct(movimentacao.turnover)}
-              hint={`(admitidos + demitidos) ÷ 2 ÷ ${num(movimentacao.ativosFim, 0)} ativos no fim do período`}
-              icon={<Users className="size-4" />}
-            />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <Kpi
               label="INSS patronal"
               value={brl(inss.patronal)}
@@ -487,6 +454,50 @@ function Gerencial() {
               dos empregados filtrados.
             </p>
           ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Kpi
+              label="Provisão de férias"
+              value={brl(provisaoFerias)}
+              hint={`${provFeriasFiltrado.length} empregados`}
+              icon={<CalendarDays className="size-4" />}
+            />
+            <Kpi
+              label="Provisão de 13º salário"
+              value={brl(provisao13)}
+              hint={`${prov13Filtrado.length} empregados`}
+              icon={<Gift className="size-4" />}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi
+              label="Colaboradores"
+              value={num(movimentacao.ativosFim, 0)}
+              hint={`Ativos no fim do período · ${num(r.empregados, 0)} com lançamento na folha`}
+              icon={<Users className="size-4" />}
+            />
+            <Kpi
+              label="Admitidos"
+              value={num(movimentacao.admitidos, 0)}
+              hint={periodoLabel}
+              tone="positive"
+              icon={<UserPlus className="size-4" />}
+            />
+            <Kpi
+              label="Demitidos"
+              value={num(movimentacao.demitidos, 0)}
+              hint={periodoLabel}
+              tone="negative"
+              icon={<UserMinus className="size-4" />}
+            />
+            <Kpi
+              label="Turnover acumulado"
+              value={pct(movimentacao.turnover)}
+              hint={`(admitidos + demitidos) ÷ 2 ÷ ${num(movimentacao.ativosFim, 0)} colaboradores`}
+              icon={<RefreshCw className="size-4" />}
+            />
+          </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Composição do custo por família de rubrica">
