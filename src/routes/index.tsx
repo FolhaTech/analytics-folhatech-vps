@@ -14,12 +14,14 @@ import {
   YAxis,
 } from "recharts";
 import {
+  Building2,
   CalendarDays,
   Clock,
   Coins,
   Gift,
   Landmark,
   RotateCcw,
+  ShieldAlert,
   TrendingDown,
   UserMinus,
   UserPlus,
@@ -45,6 +47,7 @@ import {
   isEncargo,
   resumir,
   useEmpregados,
+  useEncargosInss,
   useMovimentos,
   useProvisoes13,
   useProvisoesFerias,
@@ -130,6 +133,7 @@ function Gerencial() {
   const { data: emps = [] } = useEmpregados();
   const { data: p13 = [] } = useProvisoes13();
   const { data: pFerias = [] } = useProvisoesFerias();
+  const { data: encargosInss = [] } = useEncargosInss();
   const [comp, setComp] = useState<string>("todas");
 
   const [empresa, setEmpresa] = useState<string[]>([]);
@@ -232,6 +236,30 @@ function Gerencial() {
     () => filtrados.reduce((s, m) => (m.tipo === "I" ? s + m.valor_calculado : s), 0),
     [filtrados],
   );
+
+  // INSS patronal, RAT e terceiros: GPS do Domínio rateada por empregado (proporcional aos proventos).
+  // Segue competência e filtros como os movimentos; a parte sem empregado (ex.: pró-labore) só entra sem filtros de empregado.
+  const filtroEmpregadoAtivo =
+    empresa.length > 0 || depto !== TODOS || centro !== TODOS || funcao !== TODOS || cargo !== TODOS || situacao !== "todos";
+  const inss = useMemo(() => {
+    const alvo = comp !== "todas" ? comp.slice(0, 10) : null;
+    let patronal = 0;
+    let rat = 0;
+    let terceiros = 0;
+    const meses = new Set<string>();
+    for (const l of encargosInss) {
+      const dia = String(l.competencia).slice(0, 10);
+      if (alvo && dia !== alvo) continue;
+      if (l.cod_epr == null) {
+        if (filtroEmpregadoAtivo) continue;
+      } else if (!empregadoPassa(empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`))) continue;
+      patronal += Number(l.patronal) || 0;
+      rat += Number(l.rat) || 0;
+      terceiros += Number(l.terceiros) || 0;
+      meses.add(dia);
+    }
+    return { patronal, rat, terceiros, meses: meses.size };
+  }, [encargosInss, comp, empresa, depto, centro, funcao, cargo, situacao, empPorEmpresaCod, filtroEmpregadoAtivo]);
 
   const comps = useMemo(() => competencias(movs), [movs]);
 
@@ -430,6 +458,36 @@ function Gerencial() {
             />
           </div>
 
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <Kpi
+              label="INSS patronal"
+              value={brl(inss.patronal)}
+              hint={`${pct(r.proventos ? inss.patronal / r.proventos : 0)} sobre proventos · GPS do Domínio`}
+              tone="warning"
+              icon={<Building2 className="size-4" />}
+            />
+            <Kpi
+              label="RAT"
+              value={brl(inss.rat)}
+              hint={`${pct(r.proventos ? inss.rat / r.proventos : 0)} sobre proventos · risco de acidente de trabalho`}
+              tone="warning"
+              icon={<ShieldAlert className="size-4" />}
+            />
+            <Kpi
+              label="Terceiros"
+              value={brl(inss.terceiros)}
+              hint={`${pct(r.proventos ? inss.terceiros / r.proventos : 0)} sobre proventos · Sistema S, salário-educação`}
+              tone="warning"
+              icon={<Landmark className="size-4" />}
+            />
+          </div>
+          {filtroEmpregadoAtivo && (inss.patronal || inss.rat || inss.terceiros) ? (
+            <p className="-mt-3 text-xs text-muted-foreground">
+              Com filtros, INSS patronal, RAT e terceiros são a parte da guia de cada empresa rateada pelos proventos
+              dos empregados filtrados.
+            </p>
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Composição do custo por família de rubrica">
               <div className="h-72">
@@ -504,6 +562,9 @@ function Gerencial() {
                     ["Descontos", -r.descontos],
                     ["Líquido a pagar", r.liquido],
                     ["FGTS", fgts],
+                    ["INSS patronal", inss.patronal],
+                    ["RAT", inss.rat],
+                    ["Terceiros", inss.terceiros],
                     ["Benefícios", r.beneficios],
                     ["Custo total", r.custoTotal],
                   ].map(([label, valor]) => (

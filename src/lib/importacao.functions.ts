@@ -54,7 +54,7 @@ export const zerarBaseImportada = createServerFn({ method: "POST" })
   .handler(async () => {
     const { exec } = await import("@/lib/db.server");
     // delete (não truncate): movimentos tem chave estrangeira para empregados
-    for (const t of ["movimentos", "empregados", "provisoes_13", "provisoes_ferias", "programacao_ferias", "importacoes"]) {
+    for (const t of ["movimentos", "empregados", "provisoes_13", "provisoes_ferias", "programacao_ferias", "encargos_inss", "importacoes"]) {
       await exec(`delete from \`${t}\``);
     }
     return { ok: true };

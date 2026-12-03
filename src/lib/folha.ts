@@ -81,6 +81,19 @@ export type ProvisaoFerias = {
   um_terco: number;
 };
 
+/** INSS patronal, RAT e terceiros da GPS, rateados por empregado (cod_epr null = parte sem empregado). */
+export type EncargoInss = {
+  id: string;
+  competencia: string;
+  cod_emp: number;
+  filial: number | null;
+  cod_epr: number | null;
+  proventos: number;
+  patronal: number;
+  rat: number;
+  terceiros: number;
+};
+
 export type ProgramacaoFerias = {
   id: string;
   cod_epr: number;
@@ -138,6 +151,12 @@ export const useProvisoesFerias = () =>
   useQuery({
     queryKey: ["provisoes_ferias"],
     queryFn: () => fetchAll<ProvisaoFerias>("provisoes_ferias", "nome"),
+  });
+
+export const useEncargosInss = () =>
+  useQuery({
+    queryKey: ["encargos_inss"],
+    queryFn: () => fetchAll<EncargoInss>("encargos_inss", "competencia"),
   });
 
 export const useProgramacaoFerias = () =>
