@@ -17,6 +17,8 @@ export type Movimento = {
   valor_informado: number;
   departamento: string | null;
   empresa: string | null;
+  /** Empresa (codi_emp) do lançamento; linhas antigas, vindas de planilha, podem não ter. */
+  cod_emp?: number | null;
 };
 
 export type Empregado = {
@@ -203,15 +205,44 @@ export const isDeducaoBase = (m: Movimento) => /DEDU[CÇ][AÃ]O\s+BASE/i.test(m.
 export const isFgts = (m: Movimento) =>
   m.tipo === "I" && /F\.?\s*G\.?\s*T\.?\s*S/i.test(m.rubrica) && !isDeducaoBase(m);
 
-export const isEncargo = (m: Movimento) =>
-  m.tipo === "I" || m.rubrica.toUpperCase().includes("EMPREGADOR");
+/** Custo fornecido pela empresa: informativa que não é FGTS nem base de cálculo (vale refeição, seguro, EPI...). */
+export const isCustoFornecido = (m: Movimento) => m.tipo === "I" && !isFgts(m) && !isDeducaoBase(m);
+
+/** INSS patronal, RAT e terceiros (GPS) já filtrados pela tela. */
+export type TotaisInss = { patronal: number; rat: number; terceiros: number };
+
+export function somarInss(linhas: EncargoInss[]): TotaisInss {
+  const t: TotaisInss = { patronal: 0, rat: 0, terceiros: 0 };
+  for (const l of linhas) {
+    t.patronal += Number(l.patronal) || 0;
+    t.rat += Number(l.rat) || 0;
+    t.terceiros += Number(l.terceiros) || 0;
+  }
+  return t;
+}
+
+/** Encargos da GPS de uma linha (patronal + RAT + terceiros). */
+export const valorInss = (l: EncargoInss) =>
+  (Number(l.patronal) || 0) + (Number(l.rat) || 0) + (Number(l.terceiros) || 0);
+
+/** Mesma competência (AAAA-MM-DD) ou "todas". */
+export const naCompetencia = (competencia: string, comp: string) =>
+  comp === "todas" || String(competencia).slice(0, 10) === comp.slice(0, 10);
 
 export type Resumo = {
   proventos: number;
   descontos: number;
+  /** Encargos da empresa: FGTS + INSS patronal + RAT + terceiros. */
   encargos: number;
+  fgts: number;
+  inssPatronal: number;
+  rat: number;
+  terceiros: number;
+  /** Informativas que não são FGTS (vale refeição, seguro de vida, EPI...). */
+  custosFornecidos: number;
   informativaDedutora: number;
   liquido: number;
+  /** Proventos + encargos + custos fornecidos. */
   custoTotal: number;
   horasExtrasValor: number;
   horasExtrasHoras: number;
@@ -219,10 +250,16 @@ export type Resumo = {
   empregados: number;
 };
 
-export function resumir(movs: Movimento[]): Resumo {
+/**
+ * Totais da folha. Encargos = FGTS (rubricas de FGTS) + INSS patronal, RAT e terceiros da GPS (passados em `inss`,
+ * já filtrados pela tela). Custo total = proventos + encargos + custos fornecidos (demais informativas).
+ * Descontos são todos os lançamentos tipo D, como no extrato do Domínio.
+ */
+export function resumir(movs: Movimento[], inss: TotaisInss = { patronal: 0, rat: 0, terceiros: 0 }): Resumo {
   let proventos = 0,
     descontos = 0,
-    encargos = 0,
+    fgts = 0,
+    custosFornecidos = 0,
     informativaDedutora = 0,
     horasExtrasValor = 0,
     horasExtrasHoras = 0,
@@ -231,22 +268,29 @@ export function resumir(movs: Movimento[]): Resumo {
   for (const m of movs) {
     pessoas.add(`${m.cod_epr}|${m.nome_empregado}`);
     if (m.tipo === "ID") informativaDedutora += m.valor_calculado;
-    else if (isEncargo(m)) encargos += m.valor_calculado;
     else if (m.tipo === "P") proventos += m.valor_calculado;
     else if (m.tipo === "D") descontos += m.valor_calculado;
+    else if (isFgts(m)) fgts += m.valor_calculado;
+    else if (isCustoFornecido(m)) custosFornecidos += m.valor_calculado;
     if (m.familia === "HORAS_EXTRAS" && m.tipo === "P") {
       horasExtrasValor += m.valor_calculado;
       if (m.unidade === "Horas") horasExtrasHoras += m.valor_informado;
     }
     if (m.familia === "BENEFICIO" && m.tipo === "P") beneficios += m.valor_calculado;
   }
+  const encargos = fgts + inss.patronal + inss.rat + inss.terceiros;
   return {
     proventos,
     descontos,
     encargos,
+    fgts,
+    inssPatronal: inss.patronal,
+    rat: inss.rat,
+    terceiros: inss.terceiros,
+    custosFornecidos,
     informativaDedutora,
     liquido: proventos - descontos,
-    custoTotal: proventos + encargos,
+    custoTotal: proventos + encargos + custosFornecidos,
     horasExtrasValor,
     horasExtrasHoras,
     beneficios,
@@ -254,21 +298,42 @@ export function resumir(movs: Movimento[]): Resumo {
   };
 }
 
+export type Grupo = {
+  nome: string;
+  proventos: number;
+  /** FGTS + INSS patronal + RAT + terceiros. */
+  encargos: number;
+  custosFornecidos: number;
+  custo: number;
+  he: number;
+};
+
+/**
+ * Agrupa custo por uma chave (empresa, cargo, departamento...). Os encargos da GPS entram pelas linhas de
+ * `inss` (já filtradas pela tela), agrupadas por `inssChave`, que normalmente olha o empregado da linha.
+ */
 export function agruparPor(
   movs: Movimento[],
   key: (m: Movimento) => string,
-): { nome: string; proventos: number; encargos: number; custo: number; he: number }[] {
-  const map = new Map<string, { proventos: number; encargos: number; he: number }>();
-  for (const m of movs) {
-    const k = key(m) || "Não informado";
-    const cur = map.get(k) ?? { proventos: 0, encargos: 0, he: 0 };
-    if (isEncargo(m)) cur.encargos += m.valor_calculado;
-    else if (m.tipo === "P") cur.proventos += m.valor_calculado;
-    if (m.familia === "HORAS_EXTRAS" && m.tipo === "P") cur.he += m.valor_calculado;
+  inss?: { linhas: EncargoInss[]; chave: (l: EncargoInss) => string },
+): Grupo[] {
+  const map = new Map<string, { proventos: number; encargos: number; custosFornecidos: number; he: number }>();
+  const pegar = (k: string) => {
+    const cur = map.get(k) ?? { proventos: 0, encargos: 0, custosFornecidos: 0, he: 0 };
     map.set(k, cur);
+    return cur;
+  };
+  for (const m of movs) {
+    const cur = pegar(key(m) || "Não informado");
+    if (m.tipo === "P") cur.proventos += m.valor_calculado;
+    else if (isFgts(m)) cur.encargos += m.valor_calculado;
+    else if (isCustoFornecido(m)) cur.custosFornecidos += m.valor_calculado;
+    if (m.familia === "HORAS_EXTRAS" && m.tipo === "P") cur.he += m.valor_calculado;
   }
+  if (inss) for (const l of inss.linhas) pegar(inss.chave(l) || "Não informado").encargos += valorInss(l);
   return [...map.entries()]
-    .map(([nome, v]) => ({ nome, ...v, custo: v.proventos + v.encargos }))
+    .map(([nome, v]) => ({ nome, ...v, custo: v.proventos + v.encargos + v.custosFornecidos }))
+    .filter((g) => g.custo !== 0 || g.proventos !== 0)
     .sort((a, b) => b.custo - a.custo);
 }
 

@@ -24,7 +24,9 @@ import {
 import {
   agruparPor,
   competencias,
+  naCompetencia,
   useEmpregados,
+  useEncargosInss,
   useMovimentos,
   useProgramacaoFerias,
   type Empregado,
@@ -119,6 +121,7 @@ function Tatico() {
   const { data: movs = [] } = useMovimentos();
   const { data: emps = [] } = useEmpregados();
   const { data: prog = [] } = useProgramacaoFerias();
+  const { data: encargosInss = [] } = useEncargosInss();
   const [comp, setComp] = useState("todas");
   const [f, setF] = useState<Filtros>(FILTROS_VAZIOS);
 
@@ -170,17 +173,41 @@ function Tatico() {
     return map;
   }, [emps]);
 
+  // INSS patronal, RAT e terceiros (GPS rateada por empregado), na competência e nos filtros da tela.
+  // A parte da guia sem empregado (ex.: pró-labore) só entra sem filtros.
+  const empPorEmpresaCod = useMemo(() => new Map(emps.map((e) => [`${e.cod_emp}|${e.cod_epr}`, e])), [emps]);
+  const empDoEncargo = (l: { cod_emp: number; cod_epr: number | null }) =>
+    l.cod_epr == null ? undefined : empPorEmpresaCod.get(`${l.cod_emp}|${l.cod_epr}`);
+  const encargosFiltrados = useMemo(
+    () =>
+      encargosInss.filter((l) => {
+        if (!naCompetencia(l.competencia, comp)) return false;
+        if (semFiltro) return true;
+        const e = empDoEncargo(l);
+        return !!e && chavesIds.has(e.id);
+      }),
+    [encargosInss, comp, semFiltro, chavesIds, empPorEmpresaCod],
+  );
+
   const porEmpresa = useMemo(
-    () => agruparPor(filtrados, (m) => nomeEmpresa(m.empresa)),
-    [filtrados],
+    () =>
+      agruparPor(filtrados, (m) => nomeEmpresa(m.empresa), {
+        linhas: encargosFiltrados,
+        chave: (l) => {
+          const e = empDoEncargo(l);
+          return e ? nomeEmpresa(e.empresa) : "Sem empregado vinculado";
+        },
+      }),
+    [filtrados, encargosFiltrados, empPorEmpresaCod],
   );
   const porCargo = useMemo(
     () =>
       agruparPor(
         filtrados,
         (m) => cargoPorPessoa.get(`${m.cod_epr}|${m.nome_empregado.toUpperCase()}`) ?? "Não informado",
+        { linhas: encargosFiltrados, chave: (l) => empDoEncargo(l)?.cargo ?? "Não informado" },
       ).slice(0, 12),
-    [filtrados, cargoPorPessoa],
+    [filtrados, cargoPorPessoa, encargosFiltrados, empPorEmpresaCod],
   );
 
   const totalCusto = porEmpresa.reduce((s, d) => s + d.custo, 0);
@@ -278,7 +305,7 @@ function Tatico() {
 
         <Panel
           title="Custo por empresa"
-          description="Proventos, encargos e participação no custo total"
+          description="Proventos, encargos (FGTS, INSS patronal, RAT e terceiros), custos fornecidos e participação no custo total"
           actions={
             <Button
               variant="outline"
@@ -290,6 +317,7 @@ function Tatico() {
                     empresa: d.nome,
                     proventos: d.proventos.toFixed(2),
                     encargos: d.encargos.toFixed(2),
+                    custos_fornecidos: d.custosFornecidos.toFixed(2),
                     horas_extras: d.he.toFixed(2),
                     custo_total: d.custo.toFixed(2),
                   })),
@@ -324,8 +352,15 @@ function Tatico() {
                     borderRadius: 8,
                   }}
                 />
-                <Bar dataKey="proventos" stackId="a" fill="var(--chart-1)" />
-                <Bar dataKey="encargos" stackId="a" fill="var(--chart-2)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="proventos" name="Proventos" stackId="a" fill="var(--chart-1)" />
+                <Bar dataKey="encargos" name="Encargos" stackId="a" fill="var(--chart-2)" />
+                <Bar
+                  dataKey="custosFornecidos"
+                  name="Custos fornecidos"
+                  stackId="a"
+                  fill="var(--chart-3)"
+                  radius={[4, 4, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -337,6 +372,7 @@ function Tatico() {
                   <th className="py-2">Empresa</th>
                   <th className="py-2 text-right">Proventos</th>
                   <th className="py-2 text-right">Encargos</th>
+                  <th className="py-2 text-right">Custos fornecidos</th>
                   <th className="py-2 text-right">Horas extras</th>
                   <th className="py-2 text-right">Custo total</th>
                   <th className="py-2 text-right">%</th>
@@ -348,6 +384,7 @@ function Tatico() {
                     <td className="py-2">{d.nome}</td>
                     <td className="py-2 text-right tabular">{brl(d.proventos)}</td>
                     <td className="py-2 text-right tabular">{brl(d.encargos)}</td>
+                    <td className="py-2 text-right tabular">{brl(d.custosFornecidos)}</td>
                     <td className="py-2 text-right tabular">{brl(d.he)}</td>
                     <td className="py-2 text-right tabular font-medium">{brl(d.custo)}</td>
                     <td className="py-2 text-right tabular text-muted-foreground">
